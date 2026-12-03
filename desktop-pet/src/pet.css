@@ -45,6 +45,7 @@ html, body {
   transform: translateX(calc(-50% + var(--shift, 0px)));
   width: max-content;
   max-width: 260px;
+  white-space: pre-line;
   text-align: center;
   word-break: keep-all;
   padding: 6px 12px;

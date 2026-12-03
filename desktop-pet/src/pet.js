@@ -144,6 +144,17 @@ const LINES = {
   welcome: (n, o) => [`${o} 왔다!!`, `${o}! 기다렸어요! 왈왈!`, `어디 갔다 왔어요, ${o}~ 보고 싶었어요!`],
   nap: (n, o) => [`${o} 어디 갔지… 기다리다 잘래요 zzz`, "아무도 없네… 낮잠 자야지… zzz"],
   // 뽀식이 calls out to the owner now and then, by name.
+  // daily care: 뽀식이 looks after the owner's day
+  stretch: (n, o) => [
+    `${o}, 1시간째 컴퓨터만 봤어요! 기지개 쭈욱~ 저처럼요!`,
+    `${o}, 잠깐 일어나서 쭉 펴요! 허리 아파요~`,
+    `오래 앉아 있었어요! ${o}, 같이 스트레칭해요 🐾`,
+  ],
+  water: (n, o) => [`${o}, 물 마실 시간이에요! 💧 저도 마실래요~`, `할짝할짝~ ${o}도 물 한 잔 마셔요! 💧`, `${o}, 목 마르지 않아요? 물 한 잔! 💧`],
+  lunch: (n, o) => [`${o}, 점심 먹었어요? 🍚 굶으면 안 돼요!`, `${o}, 점심 맛있게 먹었어요? 뭐 먹었어요?`],
+  dinner: (n, o) => [`${o}, 저녁 먹을 시간이에요! 🍽️`, `${o}, 저녁은 먹었어요? 저도 배고파요~`],
+  late: (n, o) => [`${o}, 벌써 이렇게 늦었어요… 이제 자야죠! 🌙`, `하아암~ ${o}, 너무 늦었어요. 내일 또 놀아요! 🌙`],
+  eyes: (n, o) => [`${o}, 눈 좀 쉬어요! 먼 곳 20초 보기~ 👀`, `${o}, 눈 깜빡깜빡! 창밖 한 번 봐요~ 👀`],
   call: (n, o) => [
     `${o}~ 뭐 해요?`,
     `${o}, 물 마셨어요? 💧`,
@@ -328,11 +339,11 @@ function speak(text) {
 }
 
 let bubbleTimer = null
-function say(text) {
+function say(text, ms = 3200) {
   bubbleEl.textContent = text
   bubbleEl.classList.add("show")
   clearTimeout(bubbleTimer)
-  bubbleTimer = setTimeout(() => bubbleEl.classList.remove("show"), 3200)
+  bubbleTimer = setTimeout(() => bubbleEl.classList.remove("show"), ms)
   if (S.sound) speak(text)
 }
 
@@ -1030,6 +1041,7 @@ window.addEventListener("resize", () => {
 // ---------- commands from the tray ----------
 window.pet.onCommand(async ({ type, text }) => {
   if (S.drag) return
+  if (type === "remind") return ringReminder(text)
   if (type === "announce") doAction("jump", { line: text })
   else if (type === "treat") dropItem("bone")
   else if (type === "ball") dropItem("ball")
@@ -1058,7 +1070,8 @@ async function comeToCursor(line) {
 window.pet.onChat((text) => handleChat(text))
 window.dispatchChat = (text) => handleChat(text) // used by the smoke test
 async function handleChat(text) {
-  const ctx = { name: S.name, ownerName: S.ownerName, hungry: Date.now() - S.lastFed > 2 * 60 * 60 * 1000 }
+  if (await handleReminderChat(text)) return
+  const ctx = { desktop: true, name: S.name, ownerName: S.ownerName, hungry: Date.now() - S.lastFed > 2 * 60 * 60 * 1000 }
   const r = window.dogBrain.reply(text, ctx)
   if (r.remember && r.remember.ownerName) {
     S.ownerName = r.remember.ownerName
@@ -1120,6 +1133,7 @@ function applySettings(s) {
   S.name = s.name
   S.sound = s.sound
   S.ownerName = s.ownerName || ""
+  S.care = s.care !== false
   S.sprite = !s.customPhoto
   petEl.classList.toggle("sprite", S.sprite)
   if (!s.sound && "speechSynthesis" in window) window.speechSynthesis.cancel()
@@ -1171,6 +1185,92 @@ setInterval(() => {
   if (now < S.nextCall || S.idleSeconds > 60) return
   if (callOwner()) S.nextCall = now + (15 + Math.random() * 10) * 60 * 1000
 }, 20000)
+
+// ---------- reminders ("3시에 회의 알려줘") ----------
+async function handleReminderChat(text) {
+  const R = window.dogReminders
+  if (!R) return false
+  const o = ownerLabel()
+  const r = R.parseReminder(text)
+  let line = null
+  if (r) {
+    const what = r.text || (/깨워/.test(text) ? "일어날 시간" : "")
+    const ok = await window.pet.addReminder(r.at.getTime(), what)
+    line = ok
+      ? `알겠어요! ${R.formatWhen(r.at)}에 ${what ? `"${what}" ` : ""}꼭 알려 드릴게요! 🐾`
+      : "앗, 알림을 더 만들 수 없어요… 메뉴 ⏰ 알림에서 몇 개 지워 주세요!"
+    if (ok) doAction("paw", { line, duration: 2500 })
+  } else {
+    const cmd = R.reminderCommand(text)
+    if (!cmd) return false
+    if (cmd === "clear") {
+      const n = await window.pet.clearReminders()
+      line = n ? `알림 ${n}개를 다 지웠어요! 🧹` : "지울 알림이 없어요~"
+    } else {
+      const list = await window.pet.listReminders()
+      line = list.length
+        ? `${o}의 알림이에요!\n` + list.slice(0, 8).map((x) => `⏰ ${R.formatWhen(x.at)} ${x.text || "약속"}`).join("\n")
+        : `아직 알림이 없어요! "3시에 회의 알려줘"처럼 말해 주세요~`
+    }
+    doAction("sit", { line, duration: 3000 })
+  }
+  window.pet.chatReply(line)
+  say(line, 6000)
+  return true
+}
+
+function ringReminder(text) {
+  if (S.napping) S.napping = false
+  burstHearts()
+  // Run to the middle of the screen, then jump around so it is hard to miss.
+  S.script = null
+  doAction("run", { targetX: Math.max(0, S.W / 2 - S.w / 2), speed: 420, line: text })
+  setTimeout(() => doAction("jump", { line: text, duration: 2600 }), 1800)
+  setTimeout(() => say(text, 12000), 1900)
+}
+
+// ---------- daily care: stretch, water, meals, bedtime ----------
+const CARE = { day: "", said: {}, activeSince: 0, lastStretch: 0, lastWater: 0, lastEyes: 0 }
+function careBusy() {
+  return S.drag || S.game || S.script || S.napping || ["sleep", "nap", "fall"].includes(S.action)
+}
+function careSay(key, action) {
+  const line = lineFor(key)
+  doAction(action, { line, duration: 4000 })
+  setTimeout(() => say(line, 7000), 50)
+}
+function careTick(nowMs = Date.now(), date = new Date()) {
+  if (!S.care) return
+  const day = date.toDateString()
+  if (CARE.day !== day) CARE.day = day
+  if (CARE.saidDay !== day) (CARE.said = {}), (CARE.saidDay = day)
+  if ((S.idleSeconds || 0) >= 300) {
+    CARE.activeSince = 0 // away from the PC = a real break
+    return
+  }
+  if (!CARE.activeSince) Object.assign(CARE, { activeSince: nowMs, lastStretch: nowMs, lastWater: nowMs, lastEyes: nowMs })
+  if (careBusy()) return
+  const h = date.getHours()
+  const m = date.getMinutes()
+  const once = (k) => (CARE.said[k] ? false : (CARE.said[k] = true))
+  if (h === 12 && m >= 40 && once("lunch")) return careSay("lunch", "eat")
+  if (h === 18 && m >= 30 && once("dinner")) return careSay("dinner", "eat")
+  if (h >= 0 && h < 4 && nowMs - CARE.activeSince > 20 * 60000 && once("late")) return careSay("late", "yawn")
+  if (nowMs - CARE.lastStretch >= 60 * 60000) {
+    CARE.lastStretch = nowMs
+    return careSay("stretch", "bow")
+  }
+  if (nowMs - CARE.lastWater >= 90 * 60000) {
+    CARE.lastWater = nowMs
+    return careSay("water", "drink")
+  }
+  if (nowMs - CARE.lastEyes >= 40 * 60000 && nowMs - CARE.lastStretch >= 15 * 60000) {
+    CARE.lastEyes = nowMs
+    return careSay("eyes", "sit")
+  }
+}
+setInterval(() => careTick(), 60 * 1000)
+window.__care = { CARE, careTick } // smoke test
 
 // ---------- hourly chime ----------
 const CHIME = {

@@ -17,4 +17,8 @@ contextBridge.exposeInMainWorld("pet", {
   onChat: (fn) => ipcRenderer.on("chat", (_e, text) => fn(text)),
   chatReply: (text) => ipcRenderer.send("chat-reply", text),
   onChatReply: (fn) => ipcRenderer.on("chat-reply", (_e, text) => fn(text)),
+  // reminders ("3시에 회의 알려줘"): kept by the main process so they survive a restart
+  addReminder: (at, text) => ipcRenderer.invoke("add-reminder", { at, text }),
+  listReminders: () => ipcRenderer.invoke("list-reminders"),
+  clearReminders: () => ipcRenderer.invoke("clear-reminders"),
 })

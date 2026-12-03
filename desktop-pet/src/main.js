@@ -1,7 +1,7 @@
 // 뽀식이 데스크톱 펫 - main process.
 // One transparent, click-through, always-on-top window covers the work area
 // (the screen minus the taskbar) of one monitor; the dog lives inside it.
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, dialog, powerMonitor } = require("electron")
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, dialog, powerMonitor, Notification } = require("electron")
 const path = require("path")
 const fs = require("fs")
 // Auto update: the installed app checks the download page for a newer version by itself,
@@ -24,7 +24,7 @@ if (!SMOKE_DIR && !app.requestSingleInstanceLock()) {
 app.setAppUserModelId("com.ppo.desktoppet")
 
 const ASSETS = path.join(__dirname, "assets")
-const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false }
+const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [] }
 
 let settings = { ...DEFAULTS }
 let petWin = null
@@ -75,6 +75,7 @@ function publicSettings() {
     photo: photoDataUrl(),
     size: settings.size,
     sound: settings.sound,
+    care: settings.care !== false,
     autoStart: getAutoStart(),
     displays: screen.getAllDisplays().length,
   }
@@ -277,6 +278,7 @@ function buildTrayMenu() {
   const template = [
     ...(settings.asleep ? [{ label: `☀️ ${name} 깨우기`, click: () => sendCommand("wake") }] : []),
     { label: `💬 ${name}랑 대화하기`, click: openChat },
+    reminderMenu(),
     { label: `🐶 ${name} 부르기`, click: () => sendCommand("come") },
     { label: "🦴 간식 주기", click: () => sendCommand("treat") },
     {
@@ -422,6 +424,7 @@ ipcMain.handle("update-settings", (_e, patch) => {
   if (["small", "medium", "large"].includes(patch.size)) allowed.size = patch.size
   if (typeof patch.sound === "boolean") allowed.sound = patch.sound
   if (typeof patch.ownerName === "string") allowed.ownerName = patch.ownerName.slice(0, 10)
+  if (typeof patch.care === "boolean") allowed.care = patch.care
   update(allowed)
   if (typeof patch.autoStart === "boolean") setAutoStart(patch.autoStart)
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.setTitle(`${dogName()} 설정`)
@@ -444,6 +447,84 @@ ipcMain.on("chat-send", (_e, text) => {
 ipcMain.on("chat-reply", (_e, text) => {
   if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send("chat-reply", text)
 })
+
+// ---------- reminders ("3시에 회의 알려줘") ----------
+function shortWhen(ms) {
+  const d = new Date(ms)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const diff = Math.floor((d - today) / 86400000)
+  const day = diff === 0 ? "오늘" : diff === 1 ? "내일" : `${d.getMonth() + 1}/${d.getDate()}`
+  return `${day} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+}
+
+function reminderMenu() {
+  const list = sortedReminders()
+  return {
+    label: list.length ? `⏰ 알림 (${list.length}개)` : "⏰ 알림",
+    submenu: [
+      ...(list.length
+        ? list.slice(0, 15).map((r) => ({
+            label: `${shortWhen(r.at)}  ${r.text || "약속"}   ✕ 지우기`,
+            click: () => removeReminder(r.id),
+          }))
+        : [{ label: "예약된 알림이 없어요", enabled: false }]),
+      { type: "separator" },
+      { label: "➕ 알림 만들기 (대화 창에서 \"3시에 회의 알려줘\")", click: openChat },
+      ...(list.length ? [{ label: "🗑 모두 지우기", click: () => update({ reminders: [] }) }] : []),
+      { type: "separator" },
+      {
+        label: "💧 일상 챙기기 (기지개·물·밥 시간)",
+        type: "checkbox",
+        checked: settings.care !== false,
+        click: (item) => update({ care: item.checked }),
+      },
+    ],
+  }
+}
+
+const ownerLabel = () => (settings.ownerName ? `${settings.ownerName}님` : "주인님")
+const sortedReminders = () => [...(settings.reminders || [])].sort((a, b) => a.at - b.at)
+
+ipcMain.handle("add-reminder", (_e, { at, text }) => {
+  const when = Number(at)
+  if (!Number.isFinite(when) || when < Date.now() - 60000) return false
+  const list = sortedReminders()
+  if (list.length >= 50) return false
+  list.push({ id: `${when}-${Math.random().toString(36).slice(2, 7)}`, at: when, text: String(text || "").slice(0, 40) })
+  update({ reminders: list.sort((a, b) => a.at - b.at) })
+  return true
+})
+ipcMain.handle("list-reminders", () => sortedReminders())
+ipcMain.handle("clear-reminders", () => {
+  const n = (settings.reminders || []).length
+  update({ reminders: [] })
+  return n
+})
+
+function removeReminder(id) {
+  update({ reminders: (settings.reminders || []).filter((r) => r.id !== id) })
+}
+
+function fireReminder(r, late) {
+  const what = r.text || "약속"
+  const text = late
+    ? `${ownerLabel()}! 아까 "${what}" 알려 드리기로 했는데… 컴퓨터가 꺼져 있었어요! ⏰`
+    : `⏰ ${ownerLabel()}! "${what}" 시간이에요! 왈왈!`
+  sendCommand("remind", { text })
+  if (Notification.isSupported()) {
+    new Notification({ title: `🐶 ${dogName()}의 알림`, body: late ? `아까: ${what}` : `${what} 시간이에요!`, silent: false }).show()
+  }
+}
+
+function checkReminders() {
+  const now = Date.now()
+  const due = (settings.reminders || []).filter((r) => r.at <= now)
+  if (!due.length) return
+  update({ reminders: settings.reminders.filter((r) => r.at > now) })
+  // Missed by more than 6 hours (PC was off): drop quietly. A few minutes late: just ring.
+  for (const r of due) if (now - r.at < 6 * 60 * 60 * 1000) fireReminder(r, now - r.at > 5 * 60 * 1000)
+}
 
 // ---------- smoke test (Linux CI / dev only) ----------
 async function runSmokeTest() {
@@ -506,6 +587,12 @@ async function runSmokeTest() {
     ["52-tag", "S.mouseX = S.x + 60; S.mouseY = 700; window.dispatchChat('잡아봐')", 1200],
     ["53-drink", "window.dispatchChat('물 마셔')", 500],
     ["54-doorbell", "window.dispatchChat('딩동!')", 2600],
+    ["55-remind-add", "window.dispatchChat('3시에 회의 알려줘')", 900],
+    ["56-remind-list", "window.dispatchChat('10분 뒤에 라면 알려줘'); setTimeout(() => window.dispatchChat('알림 보여줘'), 400)", 1200],
+    ["57-remind-ring", "window.pet.addReminder(Date.now() + 300, '산책')", 13000],
+    ["58-care-stretch", "S.idleSeconds = 0; S.script = null; S.game = null; Object.assign(__care.CARE, { activeSince: Date.now() - 7200e3, lastStretch: Date.now() - 3700e3 }); __care.careTick()", 900],
+    ["59-care-lunch", "S.script = null; __care.CARE.lastStretch = Date.now(); __care.careTick(Date.now(), new Date(2026, 11, 3, 12, 45))", 1500],
+    ["60-remind-clear", "window.dispatchChat('알림 다 지워줘')", 600],
   ]
   for (const [label, code, ms] of steps) {
     if (code) await js(code)
@@ -610,6 +697,8 @@ app.whenReady().then(() => {
   }
   if (SMOKE_DIR) petWin.webContents.once("did-finish-load", runSmokeTest)
   setupUpdater()
+  petWin.webContents.once("did-finish-load", () => setTimeout(checkReminders, 8000))
+  setInterval(checkReminders, 10 * 1000)
 })
 
 app.on("window-all-closed", (e) => e.preventDefault())

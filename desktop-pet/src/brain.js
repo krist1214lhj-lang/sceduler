@@ -19,6 +19,14 @@ function owner(ctx) {
 // Each rule: words to look for, then a reply (string list or function) and an optional action.
 const RULES = [
   {
+    // Timed reminders live in the desktop pet (it keeps them and rings on time); everywhere else, explain how.
+    test: /(알림|((\d+|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(시|분)[^]*(알려|깨워)))/,
+    reply: (ctx) =>
+      ctx.desktop
+        ? { text: `"3시에 회의 알려줘", "10분 뒤에 라면 알려줘"처럼 시간이랑 할 일을 같이 말해 주세요! ⏰`, action: "sit" }
+        : { text: `알림은 컴퓨터 속 ${ctx.name}가 맡아요! PC ${ctx.name} 대화 창에 "3시에 회의 알려줘"라고 써 주세요 ⏰`, action: "sit" },
+  },
+  {
     test: /(내|제)\s*이름은\s*([가-힣A-Za-z0-9]{1,10})/,
     reply: (ctx, m) => {
       const n = m[2].replace(/(이야|야|예요|이에요|입니다|이라고|라고|요)$/, "")
@@ -135,7 +143,7 @@ export const SUGGESTIONS = [
   "손", "하이파이브", "애교 부려봐", "뒹굴", "꼬리 잡기", "몸 털어", "킁킁", "깡충깡충", "인사해",
   "운동하자", "하품", "야호!", "생각 중?", "뽀뽀", "깜짝!", "기다려", "노래해", "선물", "비눗방울",
   "사진 찍자", "목욕하자", "생일 축하해", "나비다!", "눈 와", "비 와", "별똥별", "따라와", "잡아봐",
-  "물 마셔", "딩동!", "내 이름 불러줘", "산책 가자", "이리 와", "잘 자",
+  "물 마셔", "딩동!", "내 이름 불러줘", "산책 가자", "이리 와", "잘 자", "10분 뒤에 알려줘", "알림 보여줘",
 ]
 
 // The KakaoTalk bot shows one picture per answer. Actions without a picture of their own borrow one.
