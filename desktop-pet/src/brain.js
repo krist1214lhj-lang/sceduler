@@ -28,6 +28,9 @@ function owner(ctx) {
 
 // Each rule: words to look for, then a reply (string list or function) and an optional action.
 const RULES = [
+  { test: /(털실|실\s*뭉치)/, reply: () => ({ text: "털실이다!! 🧶 마우스를 흔들어 봐요!", action: "yarn" }) },
+  { test: /(집중|뽀모도로|포모도로)/, reply: (ctx) => ({ text: `집중 타이머는 컴퓨터 속 ${ctx.name}가 맡아요! PC 대화 창에 "25분 집중"이라고 써 주세요 🍅`, action: "sit" }) },
+  { test: /(방석|네\s*자리|자리로\s*가|집에\s*가\s*있)/, reply: () => ({ text: pick(["방석으로 출발! 폭신폭신~", "제 자리로 갈게요!"]), action: "bed" }) },
   { test: /(창\s*위|올라가|올라와)/, reply: () => ({ text: pick(["영차! 창 위로 점프!", "높은 데 올라가 볼래요!"]), action: "perch" }) },
   { test: /(내려와|내려가)/, reply: () => ({ text: pick(["폴짝! 내려왔어요~", "내려갈게요!"]), action: "down" }) },
   {
@@ -231,12 +234,14 @@ export const SUGGESTIONS = [
   "운동하자", "하품", "야호!", "생각 중?", "뽀뽀", "깜짝!", "기다려", "노래해", "선물", "비눗방울",
   "사진 찍자", "목욕하자", "생일 축하해", "나비다!", "눈 와", "비 와", "별똥별", "따라와", "잡아봐",
   "물 마셔", "딩동!", "내 이름 불러줘", "산책 가자", "이리 와", "잘 자", "10분 뒤에 알려줘", "알림 보여줘",
-  "가위바위보", "농담해 줘", "오늘 운세", "오늘 뭐 먹지?", "좋아하는 음식 뭐야?", "응원해 줘", "주사위 굴려",
+  "가위바위보", "농담해 줘", "오늘 운세", "오늘 뭐 먹지?", "좋아하는 음식 뭐야?", "응원해 줘", "주사위 굴려", "털실 놀이", "25분 집중", "방석으로 가",
 ]
 
 // The KakaoTalk bot shows one picture per answer. Actions without a picture of their own borrow one.
 export const PICTURE_FOR_ACTION = {
   wag: "front",
+  bed: "sleep",
+  yarn: "jump",
   perch: "jump",
   down: "jump",
   happy: "jump",

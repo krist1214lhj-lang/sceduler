@@ -25,7 +25,7 @@ if (!SMOKE_DIR && !app.requestSingleInstanceLock()) {
 app.setAppUserModelId("com.ppo.desktoppet")
 
 const ASSETS = path.join(__dirname, "assets")
-const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [], weatherOn: true, city: "서울", perchOn: true }
+const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [], weatherOn: true, city: "서울", perchOn: true, bedOn: true }
 
 let settings = { ...DEFAULTS }
 let petWin = null
@@ -80,6 +80,7 @@ function publicSettings() {
     petState: settings.petState || null,
     weatherOn: settings.weatherOn !== false,
     perchOn: settings.perchOn !== false,
+    bedOn: settings.bedOn !== false,
     perchSupported: process.platform === "win32",
     city: settings.city || "서울",
     cities: Object.keys(CITIES),
@@ -338,6 +339,9 @@ function buildTrayMenu() {
         ["tag", "🏃 잡기 놀이"],
         ["drink", "💧 물 마시기"],
         ["doorbell", "📦 딩동! 택배"],
+        ["yarn", "🧶 털실 공 놀이 (켜기/끄기)"],
+        ["focus", "🍅 집중 타이머 25분 (시작/멈춤)"],
+        ["bed", "🛏️ 방석으로 가기"],
         ["perch", "🪟 창 위로 올라가기"],
         ["down", "⬇️ 창에서 내려오기"],
       ].map(([t, label]) => ({ label, click: () => sendCommand(`trick:${t}`) })),
@@ -442,6 +446,7 @@ ipcMain.handle("update-settings", (_e, patch) => {
   if (typeof patch.care === "boolean") allowed.care = patch.care
   if (typeof patch.weatherOn === "boolean") allowed.weatherOn = patch.weatherOn
   if (typeof patch.perchOn === "boolean") allowed.perchOn = patch.perchOn
+  if (typeof patch.bedOn === "boolean") allowed.bedOn = patch.bedOn
   if (typeof patch.city === "string" && CITIES[patch.city]) allowed.city = patch.city
   update(allowed)
   if (typeof patch.autoStart === "boolean") setAutoStart(patch.autoStart)
@@ -582,6 +587,7 @@ ipcMain.on("save-pet-state", (_e, st) => {
     title: String(st.title || "").slice(0, 20),
     face: String(st.face || "").slice(0, 4),
     word: String(st.word || "").slice(0, 10),
+    bedX: Math.min(1, Math.max(0, Number(st.bedX) || 0.86)),
   }
   saveSettings()
   buildTrayMenu()
@@ -751,6 +757,14 @@ async function runSmokeTest() {
     ["72-perch-drop", "__perch.onWindows([{ id: 'w2', left: 200, right: 1100, top: 640 }]); S.perch = null; S.x = 500; S.y = 100; S.vx = 0; S.vy = 0; doAction('fall')", 1500],
     ["73-perch-down", "window.dispatchChat('내려와')", 1500],
     ["74-perch-none", "__perch.onWindows([]); window.dispatchChat('창 위로 올라가')", 900],
+    ["75-bed-rest", "S.perch = null; S.script = null; S.x = 100; __bed.restOnBed(true)", 5000],
+    ["76-bed-nap", "S.x = 200; S.napping = false; doAction('idle'); handleIdle(400)", 4500],
+    ["77-bed-wake", "handleIdle(0)", 800],
+    ["78-yarn", "S.perch = null; S.mouseX = 640; S.mouseY = 520; toggleYarn()", 3500],
+    ["79-yarn-off", "toggleYarn()", 900],
+    ["80-focus", "window.dispatchChat('1분 집중')", 4000],
+    ["81-focus-end", "__focus.FOCUS.until = Date.now() - 1; __focus.focusTick()", 2600],
+    ["82-focus-stop", "window.dispatchChat('집중 그만')", 700],
     ["64-levelup", "__mood.MOOD.bond = 28; __mood.MOOD.daily = { first: 1 }; __mood.gain('treat')", 2200],
   ]
   for (const [label, code, ms] of steps) {

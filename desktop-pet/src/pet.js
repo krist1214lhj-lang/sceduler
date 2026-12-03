@@ -367,6 +367,7 @@ function cancelBed() {
 
 // Sleep mode: doze off for a moment, fade away, then the window hides until the dog is woken.
 function goToBed(line) {
+  if (walkToBed(() => goToBed(line), "방석으로 가서 잘래요~")) return
   removeItem()
   doAction("sleep", { line, duration: 1e9 })
   bedTimer = setTimeout(() => {
@@ -392,6 +393,7 @@ function doAction(a, opts = {}) {
   S.action = a
   setAnim(a)
   S.targetX = opts.targetX ?? null
+  if (!opts.keepArrive) S.onArrive = null
   if (S.perch && S.targetX !== null) S.targetX = clamp(S.targetX, perchMin(), perchMax())
   const range = DURATIONS[a]
   S.until = performance.now() + (opts.duration ?? (range ? between(range) : 20000))
@@ -567,6 +569,29 @@ function startGame(kind, ms, line) {
     g.dir = S.x < span() / 2 ? 1 : -1
     g.bx = S.x + S.w / 2 + g.dir * 120
   }
+  if (kind === "yarn") {
+    // A ball of yarn hangs from the mouse pointer on a string; the dog chases and swats it.
+    g.el = document.createElement("span")
+    g.el.className = "fx yarn"
+    g.el.textContent = "🧶"
+    g.str = document.createElement("div")
+    g.str.className = "fx yarn-string"
+    fxEl.appendChild(g.str)
+    fxEl.appendChild(g.el)
+    g.mx = S.mouseX >= 0 ? S.mouseX : S.x + S.w / 2
+    g.my = S.mouseY >= 0 ? S.mouseY : S.H - 300
+    Object.assign(g, { yx: g.mx, yy: g.my + 70, vx: 0, vy: 0, catches: 0, lastMove: performance.now(), nextSwat: 0, nextBeg: 0 })
+    g.poll = setInterval(async () => {
+      try {
+        const c = await window.pet.getCursor()
+        if (Math.hypot(c.x - g.mx, c.y - g.my) > 2) g.lastMove = performance.now()
+        g.mx = c.x
+        g.my = c.y
+      } catch {
+        // ignore
+      }
+    }, 50)
+  }
   doAction("wag", { line, duration: 1e9 })
   S.game = g
 }
@@ -576,6 +601,54 @@ function endGame() {
   if (!g) return
   S.game = null
   if (g.el) g.el.remove()
+  if (g.str) g.str.remove()
+  if (g.poll) clearInterval(g.poll)
+}
+
+// The yarn swings under the pointer like a pendulum and drops to the floor when the pointer is low.
+function yarnTarget(g, now, dt) {
+  if (now - g.lastMove > 25000) g.until = 0 // the owner stopped playing
+  const L = 70
+  g.vx += ((g.mx - g.yx) * 28 - g.vx * 4) * dt
+  g.vy += ((g.my + L - g.yy) * 28 - g.vy * 4 + 600) * dt
+  g.yx += g.vx * dt
+  g.yy += g.vy * dt
+  const floor = S.H - 16
+  if (g.yy > floor) {
+    g.yy = floor
+    g.vy = -Math.abs(g.vy) * 0.3
+  }
+  g.yx = clamp(g.yx, 10, S.W - 10)
+  g.el.style.transform = `translate(${g.yx - 14}px, ${g.yy - 14}px) rotate(${g.vx * 0.05}deg)`
+  const dx = g.yx - g.mx
+  const dy = g.yy - g.my
+  g.str.style.cssText = `width:${Math.hypot(dx, dy)}px;transform:translate(${g.mx}px,${g.my}px) rotate(${Math.atan2(dy, dx)}rad)`
+  const cx = S.x + S.w / 2
+  const reach = Math.abs(g.yx - cx) < S.w * 0.4
+  if (reach && g.yy > S.y - 20 && now > g.nextSwat) {
+    // Swat! The yarn flies off and the dog bounces after it.
+    g.nextSwat = now + 900
+    g.catches++
+    g.vx += (g.yx < cx ? -1 : 1) * (500 + Math.random() * 300)
+    g.vy -= 450
+    if (g.catches % 3 === 1) gain("play")
+    doAction("jump", { keepGame: true, duration: 650, line: Math.random() < 0.5 ? pick(["탁!", "잡았다!", "멍멍 펀치!", "에잇!", "내 거야!"]) : undefined })
+    return null
+  }
+  if (reach && g.yy < S.y - 80 && now > g.nextBeg) {
+    g.nextBeg = now + 4000
+    doAction("beg", { keepGame: true, duration: 1200, line: pick(["높아요~ 내려 줘요!", "조금만 더 아래로!"]) })
+    return null
+  }
+  return g.yx - S.w / 2
+}
+
+function toggleYarn() {
+  if (S.game && S.game.kind === "yarn") {
+    S.game.until = 0
+    return
+  }
+  startGame("yarn", 180000, pick(["털실이다!! 잡을 거야!", "🧶 마우스를 흔들어 봐요! 잡는다~!"]))
 }
 
 // Where the game wants the dog to go this frame (or null to stay put).
@@ -591,6 +664,7 @@ function gameTarget(now, dt) {
     g.el.style.transform = `translate(${x}px, ${y}px) scaleX(${-g.dir})`
     return x - S.w / 2
   }
+  if (g.kind === "yarn") return yarnTarget(g, now, dt)
   if (S.mouseX < 0) return null
   if (g.kind === "followme") return S.mouseX - S.w / 2
   // tag: run to the far side when the cursor comes close
@@ -605,6 +679,7 @@ function tickGame(now, dt) {
     endGame()
     if (kind === "butterfly") doAction("jump", { line: pick(["놓쳤다~ 나비야 또 와!", "팔랑팔랑… 날아갔다~"]) })
     else if (kind === "followme") doAction("sit", { line: `헤헤 잘 따라갔죠, ${ownerLabel()}?` })
+    else if (kind === "yarn") doAction("belly", { line: g.catches ? `털실 ${g.catches}번 잡았어요! 재밌었다~ 🧶` : "털실 놀이 끝! 다음엔 꼭 잡을 거예요!" })
     else doAction("belly", { line: "헥헥… 잡혔다! 항복~" })
     return
   }
@@ -780,7 +855,13 @@ const SPECIAL = {
 }
 
 function pickNext() {
+  if (FOCUS.phase === "focus") {
+    // Stay quietly on the cushion while the owner focuses.
+    if (BED.on && !onBed()) return walkToBed(() => doAction("sit", { duration: 8000 }))
+    return doAction(pick(["sit", "sit", "doze", "yawn"]), { duration: 8000 + Math.random() * 6000 })
+  }
   if (perchTick()) return
+  if (BED.on && !S.perch && Math.random() < 0.05 && MOOD.mood >= 25) return restOnBed()
   if (MOOD.mood < 25 && Math.random() < 0.35) {
     S.facing = -S.facing
     return doAction(pick(["sit", "shy", "idle"]), Math.random() < 0.3 ? { line: lineFor("sulky") } : {})
@@ -810,6 +891,11 @@ function pickNext() {
 }
 
 function arrive() {
+  if (S.onArrive) {
+    const next = S.onArrive
+    S.onArrive = null
+    return next()
+  }
   const item = S.item
   if (S.action === "fetch" && item) {
     if (item.kind === "ball" && item.kicks < 2 && Math.random() < 0.7) {
@@ -970,8 +1056,9 @@ window.addEventListener("mousemove", (e) => {
   }
   S.mouseX = e.clientX
   S.mouseY = e.clientY
+  if (BED.drag) return moveBed(e)
   const over = isOverPet(e.clientX, e.clientY)
-  setIgnore(!over)
+  setIgnore(!(over || isOverBed(e.clientX, e.clientY)))
   const now = performance.now()
   if (over) trackRub(e.clientX, now)
   else if (["idle", "sit", "wag"].includes(S.action) && !S.script && !S.game && now > S.nextLook) {
@@ -1018,6 +1105,7 @@ window.addEventListener("contextmenu", (e) => {
 })
 
 window.addEventListener("mousedown", (e) => {
+  if (e.button === 0 && !isOverPet(e.clientX, e.clientY) && isOverBed(e.clientX, e.clientY)) return startBedDrag(e)
   if (e.button !== 0 || !isOverPet(e.clientX, e.clientY)) return
   const now = performance.now()
   S.drag = {
@@ -1034,7 +1122,10 @@ window.addEventListener("mousedown", (e) => {
   }
 })
 
-window.addEventListener("mouseup", () => endDrag())
+window.addEventListener("mouseup", () => {
+  if (BED.drag) return endBedDrag()
+  endDrag()
+})
 
 function endDrag() {
   const d = S.drag
@@ -1078,6 +1169,9 @@ window.pet.onCommand(async ({ type, text }) => {
     if (S.action === "fall") return
     gain("trick")
     if (t === "perch") return climbWindow(true)
+    if (t === "bed") return restOnBed(true)
+    if (t === "yarn") return toggleYarn()
+    if (t === "focus") return SPECIAL.focus()
     if (t === "down") return hopDown(true)
     if (SPECIAL[t]) SPECIAL[t]()
     else if (TRICKS.includes(t)) doAction(t, { line: lineFor(t) })
@@ -1103,6 +1197,7 @@ async function handleChat(text) {
   gain("chat")
   if (moodChat(text)) return
   if (weatherChat(text)) return
+  if (focusChat(text)) return
   if (await handleReminderChat(text)) return
   const ctx = { desktop: true, name: S.name, ownerName: S.ownerName, hungry: Date.now() - S.lastFed > 2 * 60 * 60 * 1000 }
   const r = window.dogBrain.reply(text, ctx)
@@ -1128,6 +1223,8 @@ async function handleChat(text) {
       return goToBed(r.text)
     case "perch":
       return climbWindow(true)
+    case "bed":
+      return restOnBed(true)
     case "down":
       return hopDown(true)
     default:
@@ -1171,6 +1268,8 @@ function applySettings(s) {
   S.sound = s.sound
   S.ownerName = s.ownerName || ""
   S.care = s.care !== false
+  BED.on = s.bedOn !== false
+  placeBed()
   S.weatherOn = s.weatherOn !== false
   if (!S.weatherOn) S.weather = null
   placeDecoration()
@@ -1202,7 +1301,11 @@ function handleIdle(seconds) {
   if (S.drag || S.action === "fall") return
   if (seconds >= 300 && !S.napping && !["sleep", "nap"].includes(S.action)) {
     removeItem()
-    doAction("nap", { line: lineFor("nap") })
+    S.napping = true
+    if (!walkToBed(() => {
+      doAction("nap", { line: lineFor("nap") })
+      S.napping = true
+    })) doAction("nap", { line: lineFor("nap") })
     S.napping = true
   } else if (seconds < 5 && S.napping) {
     S.napping = false
@@ -1213,7 +1316,7 @@ function handleIdle(seconds) {
 
 // ---------- 뽀식이 calls the owner by name now and then ----------
 function callOwner() {
-  if (S.drag || S.game || S.script || S.napping || ["sleep", "nap", "fall"].includes(S.action)) return false
+  if (FOCUS.phase === "focus" || S.drag || S.game || S.script || S.napping || ["sleep", "nap", "fall"].includes(S.action)) return false
   const line = lineFor("call")
   if (line.includes("💕") || line.includes("사랑")) burstHearts()
   doAction(pick(["wag", "jump", "sit", "paw"]), { line })
@@ -1262,11 +1365,15 @@ function loadMood(p) {
   MOOD.bond = Math.max(0, p.bond || 0)
   MOOD.day = p.day || ""
   MOOD.daily = p.daily || {}
+  if (typeof p.bedX === "number") {
+    BED.ratio = clamp(p.bedX, 0, 1)
+    placeBed()
+  }
 }
 function saveMood() {
   if (!MOOD.dirty) return
   MOOD.dirty = false
-  window.pet.savePetState({ mood: MOOD.mood, bond: MOOD.bond, day: MOOD.day, daily: MOOD.daily, at: Date.now(), level: bondLevel(), title: BOND_TITLES[bondLevel() - 1], face: moodFace(), word: moodWord() })
+  window.pet.savePetState({ bedX: BED.ratio, mood: MOOD.mood, bond: MOOD.bond, day: MOOD.day, daily: MOOD.daily, at: Date.now(), level: bondLevel(), title: BOND_TITLES[bondLevel() - 1], face: moodFace(), word: moodWord() })
 }
 setInterval(saveMood, 20 * 1000)
 window.addEventListener("beforeunload", saveMood)
@@ -1333,6 +1440,176 @@ setInterval(() => {
   S.facing = -S.facing
   doAction("shy", { line: lineFor("sulky"), duration: 3500 })
 }, 7 * 60 * 1000)
+
+SPECIAL.yarn = () => toggleYarn()
+SPECIAL.focus = () => (FOCUS.phase ? stopFocus(true) : startFocus(25))
+
+// ---------- focus timer (뽀모도로) ----------
+// "25분 집중" → the dog waits quietly on its cushion with a countdown, then calls a 5-minute break.
+const FOCUS = { phase: null, until: 0, minutes: 25, badge: null, timer: null }
+
+function focusBadge(text) {
+  if (!FOCUS.badge) {
+    FOCUS.badge = document.createElement("span")
+    FOCUS.badge.className = "fx focus-badge"
+    fxEl.appendChild(FOCUS.badge)
+  }
+  FOCUS.badge.textContent = text
+  const x = BED.on ? BED.x + BED.w / 2 : S.x + S.w / 2
+  FOCUS.badge.style.left = `${Math.round(clamp(x - 45, 4, S.W - 100))}px`
+  FOCUS.badge.style.top = `${Math.round(S.H - (BED.on ? BED.h : 0) - S.h - 34)}px`
+}
+
+function startFocus(minutes) {
+  stopFocus(false)
+  FOCUS.phase = "focus"
+  FOCUS.minutes = minutes
+  FOCUS.until = Date.now() + minutes * 60000
+  FOCUS.timer = setInterval(focusTick, 1000)
+  focusTick()
+  const line = `${minutes}분 집중 시작! 🍅 저는 방석에서 조용히 기다릴게요. 화이팅!`
+  if (!walkToBed(() => doAction("sit", { duration: 1e9 }), line)) doAction("sit", { line, duration: 1e9 })
+  return line
+}
+
+function stopFocus(asked) {
+  clearInterval(FOCUS.timer)
+  FOCUS.timer = null
+  const was = FOCUS.phase
+  FOCUS.phase = null
+  if (FOCUS.badge) FOCUS.badge.remove()
+  FOCUS.badge = null
+  if (asked && was) {
+    const line = was === "focus" ? "집중 타이머를 멈췄어요! 수고했어요~" : "쉬는 시간 끝! 언제든 또 집중해요!"
+    doAction("wag", { line })
+    return line
+  }
+  return null
+}
+
+function notify(title, body) {
+  try {
+    new Notification(title, { body, silent: false })
+  } catch {
+    // notifications blocked: the dog still says it
+  }
+}
+
+function focusTick() {
+  const left = Math.max(0, FOCUS.until - Date.now())
+  const mm = String(Math.floor(left / 60000)).padStart(2, "0")
+  const ss = String(Math.floor((left % 60000) / 1000)).padStart(2, "0")
+  focusBadge(FOCUS.phase === "focus" ? `🍅 집중 ${mm}:${ss}` : `☕ 휴식 ${mm}:${ss}`)
+  if (left > 0) return
+  if (FOCUS.phase === "focus") {
+    dayRoll()
+    MOOD.daily.focus = (MOOD.daily.focus || 0) + 1
+    MOOD.dirty = true
+    gain("trick")
+    const n = MOOD.daily.focus
+    const line = `집중 끝!! ${FOCUS.minutes}분 동안 정말 잘했어요! 오늘 ${n}번째 ${"🍅".repeat(Math.min(n, 5))}\n이제 5분 쉬어요~ ☕`
+    notify(`🍅 ${S.name}의 집중 타이머`, `${FOCUS.minutes}분 집중 끝! 5분 쉬어요.`)
+    FOCUS.phase = "break"
+    FOCUS.until = Date.now() + 5 * 60000
+    ringReminder(line)
+  } else {
+    stopFocus(false)
+    const line = `쉬는 시간 끝! ${ownerLabel()}, 다시 집중해 볼까요? "집중 시작"이라고 말해 줘요! 💪`
+    notify(`☕ ${S.name}의 집중 타이머`, "쉬는 시간 끝! 다시 집중해 볼까요?")
+    ringReminder(line)
+  }
+}
+
+function focusChat(text) {
+  if (/(집중|뽀모도로|포모도로)/.test(text) && /(끝|그만|멈춰|중지|취소|스톱|stop)/i.test(text)) {
+    const line = stopFocus(true) || "지금은 집중 타이머가 안 돌고 있어요~"
+    window.pet.chatReply(line)
+    return true
+  }
+  if (!/(집중|뽀모도로|포모도로)/.test(text)) return false
+  const m = text.match(/(\d{1,3})\s*분/)
+  const minutes = m ? clamp(Number(m[1]), 1, 180) : 25
+  const line = startFocus(minutes)
+  window.pet.chatReply(line + "\n(멈추려면 \"집중 그만\")")
+  return true
+}
+window.__focus = { FOCUS, startFocus, stopFocus, focusTick } // smoke test
+
+// ---------- 뽀식이's cushion (방석) ----------
+// It sits on the floor; the dog sleeps and rests in it. Drag it to move it (the place is saved).
+const BED = { on: true, ratio: 0.86, x: 0, w: 140, h: 40, drag: null, loaded: false }
+const bedBackEl = document.getElementById("bedBack")
+const bedFrontEl = document.getElementById("bedFront")
+
+function placeBed() {
+  BED.w = Math.round(S.w * 1.15)
+  BED.h = Math.round(BED.w * 0.3)
+  BED.x = clamp(BED.ratio * S.W - BED.w / 2, 0, Math.max(0, S.W - BED.w))
+  const top = S.H - BED.h
+  bedBackEl.style.cssText = `width:${BED.w}px;height:${BED.h}px;transform:translate(${BED.x}px,${top}px)`
+  bedFrontEl.style.cssText = `width:${BED.w}px;height:${Math.round(BED.h * 0.45)}px;transform:translate(${BED.x}px,${S.H - Math.round(BED.h * 0.45)}px)`
+  bedBackEl.classList.toggle("show", BED.on)
+  bedFrontEl.classList.toggle("show", BED.on)
+  if (decoEl) placeDecoration()
+}
+window.addEventListener("resize", placeBed)
+
+function isOverBed(cx, cy) {
+  return BED.on && cx >= BED.x && cx <= BED.x + BED.w && cy >= S.H - BED.h - 6 && cy <= S.H
+}
+const bedSpotX = () => BED.x + (BED.w - S.w) / 2
+const onBed = () => BED.on && !S.perch && Math.abs(S.x - bedSpotX()) < 12
+
+// Walk (or run) to the cushion first, then do `then`. Returns false when there is no cushion to go to.
+function walkToBed(then, line) {
+  if (!BED.on || S.perch || S.drag || S.action === "fall") return false
+  if (onBed()) return false
+  const far = Math.abs(S.x - bedSpotX()) > S.W * 0.4
+  doAction(far ? "run" : "walk", { targetX: bedSpotX(), line })
+  S.onArrive = () => {
+    S.x = bedSpotX()
+    then()
+  }
+  return true
+}
+
+function restOnBed(asked) {
+  if (!BED.on) {
+    if (asked) say("방석이 꺼져 있어요! 메뉴에서 방석을 켜 주세요~")
+    return false
+  }
+  if (S.perch) hopDown()
+  const rest = () => {
+    S.facing = Math.random() < 0.5 ? 1 : -1
+    const pose = pick(["sit", "doze", "belly", "sit"])
+    doAction(pose, { line: pick(["방석 최고~ 폭신폭신!", "여기가 제 자리예요!", "방석에서 쉬는 중~ 💤", "빙글빙글… 자리 잡았다!"]), duration: 5000 + Math.random() * 5000 })
+  }
+  if (!walkToBed(rest, asked ? pick(["방석으로 가요~", "제 자리로 출발!"]) : undefined)) rest()
+  return true
+}
+
+function startBedDrag(e) {
+  BED.drag = { offX: e.clientX - BED.x, startX: e.clientX, moved: false }
+  bedBackEl.classList.add("moving")
+}
+function moveBed(e) {
+  const d = BED.drag
+  if (Math.abs(e.clientX - d.startX) > 5) d.moved = true
+  if (!d.moved) return
+  BED.ratio = clamp((e.clientX - d.offX + BED.w / 2) / S.W, 0, 1)
+  placeBed()
+}
+function endBedDrag() {
+  const d = BED.drag
+  BED.drag = null
+  bedBackEl.classList.remove("moving")
+  if (d.moved) {
+    MOOD.dirty = true // the place is saved with the dog's state
+    saveMood()
+    if (!careBusy()) doAction("wag", { line: pick(["방석 옮겼어요? 거기도 좋아요!", "새 자리 마음에 들어요!"]) })
+  } else restOnBed(true) // a click on the cushion calls the dog to it
+}
+window.__bed = { BED, restOnBed, placeBed, walkToBed } // smoke test
 
 // ---------- standing on top of other windows ----------
 // The main process sends the visible top edges of other apps' windows (Windows only).
@@ -1553,7 +1830,7 @@ function placeDecoration() {
     fxEl.appendChild(decoEl)
   }
   decoEl.textContent = info.deco
-  decoEl.style.left = `${Math.round(S.W * 0.82)}px`
+  decoEl.style.left = `${Math.round(clamp(BED.x - 60, 10, S.W - 50))}px`
   decoEl.style.top = `${Math.round(S.H - 46)}px`
 }
 window.addEventListener("resize", placeDecoration)
@@ -1622,7 +1899,7 @@ function ringReminder(text) {
 // ---------- daily care: stretch, water, meals, bedtime ----------
 const CARE = { day: "", said: {}, activeSince: 0, lastStretch: 0, lastWater: 0, lastEyes: 0 }
 function careBusy() {
-  return S.drag || S.game || S.script || S.napping || ["sleep", "nap", "fall"].includes(S.action)
+  return FOCUS.phase === "focus" || S.drag || S.game || S.script || S.napping || ["sleep", "nap", "fall"].includes(S.action)
 }
 function careSay(key, action) {
   const line = lineFor(key)
@@ -1766,7 +2043,7 @@ function loop(now) {
   if (!S.free) S.x = clamp(S.x, 0, Math.max(0, S.W - S.w))
   if (S.perch && S.action !== "fall" && S.action !== "drag") S.x = clamp(S.x, perchMin(), perchMax())
   // The dog may walk out from under a resting cursor: let clicks through again.
-  if (!S.ignoring && !S.drag && !isOverPet(S.mouseX, S.mouseY)) {
+  if (!S.ignoring && !S.drag && !BED.drag && !isOverPet(S.mouseX, S.mouseY) && !isOverBed(S.mouseX, S.mouseY)) {
     setIgnore(true)
     S.hovering = false
   }
