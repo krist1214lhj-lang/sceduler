@@ -76,6 +76,7 @@ function publicSettings() {
     size: settings.size,
     sound: settings.sound,
     care: settings.care !== false,
+    petState: settings.petState || null,
     autoStart: getAutoStart(),
     displays: screen.getAllDisplays().length,
   }
@@ -277,6 +278,8 @@ function buildTrayMenu() {
   ]
   const template = [
     ...(settings.asleep ? [{ label: `☀️ ${name} 깨우기`, click: () => sendCommand("wake") }] : []),
+    moodMenuItem(),
+    { type: "separator" },
     { label: `💬 ${name}랑 대화하기`, click: openChat },
     reminderMenu(),
     { label: `🐶 ${name} 부르기`, click: () => sendCommand("come") },
@@ -448,6 +451,31 @@ ipcMain.on("chat-reply", (_e, text) => {
   if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send("chat-reply", text)
 })
 
+// ---------- 기분·친밀도 (kept by the pet window, stored here) ----------
+ipcMain.on("save-pet-state", (_e, st) => {
+  if (!st || typeof st !== "object") return
+  const num = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 0))
+  settings.petState = {
+    mood: num(st.mood, 0, 100),
+    bond: num(st.bond, 0, 1e7),
+    day: String(st.day || "").slice(0, 40),
+    daily: st.daily && typeof st.daily === "object" ? Object.fromEntries(Object.entries(st.daily).slice(0, 20).map(([k, v]) => [String(k).slice(0, 20), num(v, 0, 1000)])) : {},
+    at: num(st.at, 0, 1e15),
+    level: num(st.level, 1, 10),
+    title: String(st.title || "").slice(0, 20),
+    face: String(st.face || "").slice(0, 4),
+    word: String(st.word || "").slice(0, 10),
+  }
+  saveSettings()
+  buildTrayMenu()
+})
+
+function moodMenuItem() {
+  const p = settings.petState
+  if (!p) return { label: "😊 기분·친밀도: 쓰다듬고 놀아 주면 올라가요", enabled: false }
+  return { label: `${p.face} 기분 ${p.word} (${p.mood}) · ❤️ 친밀도 Lv.${p.level} ${p.title}`, enabled: false }
+}
+
 // ---------- reminders ("3시에 회의 알려줘") ----------
 function shortWhen(ms) {
   const d = new Date(ms)
@@ -593,6 +621,10 @@ async function runSmokeTest() {
     ["58-care-stretch", "S.idleSeconds = 0; S.script = null; S.game = null; Object.assign(__care.CARE, { activeSince: Date.now() - 7200e3, lastStretch: Date.now() - 3700e3 }); __care.careTick()", 900],
     ["59-care-lunch", "S.script = null; __care.CARE.lastStretch = Date.now(); __care.careTick(Date.now(), new Date(2026, 11, 3, 12, 45))", 1500],
     ["60-remind-clear", "window.dispatchChat('알림 다 지워줘')", 600],
+    ["61-mood-status", "window.dispatchChat('기분 어때?')", 600],
+    ["62-sulky", "__mood.MOOD.mood = 10; S.script = null; pickNext(); S.idleSeconds = 0; window.dispatchChat('친밀도 알려줘')", 700],
+    ["63-unsulk", "__mood.MOOD.mood = 10; window.pet.command('treat')", 4500],
+    ["64-levelup", "__mood.MOOD.bond = 28; __mood.MOOD.daily = { first: 1 }; __mood.gain('treat')", 2200],
   ]
   for (const [label, code, ms] of steps) {
     if (code) await js(code)

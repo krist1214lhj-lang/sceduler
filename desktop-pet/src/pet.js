@@ -140,6 +140,10 @@ const LINES = {
   bath: (n, o) => ["목욕…? 거품 보글보글~", "보글보글~ 목욕 시간!"],
   birthday: (n, o) => ["생일 축하해요! 🎉", "축하 축하~! 🎂"],
   rub: (n, o) => ["헤헤 간지러워~ 더 해줘!", "아~ 거기 거기!", "쓰담쓰담 최고예요!"],
+  sulky: (n, o) => [`흥… ${o} 나랑 안 놀아 줘서 삐졌어요…`, "흥! 안 볼 거예요… (힐끔)", `${o}… 심심해요… 쓰담쓰담 해 줘요…`, "칫… 나만 두고…"],
+  sulkyPet: (n, o) => ["흥!… 그래도 조금 좋긴 해요…", "(힐끔) …한 번 더 쓰담쓰담 해 줘요", "칫… 간식 주면 풀릴지도…?"],
+  unsulk: (n, o) => [`헤헤… 이제 안 삐졌어요! ${o} 최고! 💕`, "기분 풀렸어요! 놀아요 놀아요!"],
+  joyful: (n, o) => [`${o}랑 있으면 너무 행복해요! 💕`, "오늘 기분 최고다아~!", "신난다 신난다~!"],
   hungry: (n, o) => [`${o}… 배고파요… 간식 주세요~`, "꼬르륵… 간식 시간 아니에요?", "간식… 간식…!"],
   welcome: (n, o) => [`${o} 왔다!!`, `${o}! 기다렸어요! 왈왈!`, `어디 갔다 왔어요, ${o}~ 보고 싶었어요!`],
   nap: (n, o) => [`${o} 어디 갔지… 기다리다 잘래요 zzz`, "아무도 없네… 낮잠 자야지… zzz"],
@@ -381,7 +385,7 @@ function doAction(a, opts = {}) {
   if (!opts.keepScript) S.script = null
   if (!opts.keepGame) endGame()
   if (a !== "nap") S.napping = false
-  S.speed = opts.speed || SPEED[a] || 330
+  S.speed = (opts.speed || SPEED[a] || 330) * (MOOD.mood < 25 ? 0.7 : 1)
   S.free = Boolean(opts.free)
   if (opts.face) S.facing = opts.face
   S.action = a
@@ -548,6 +552,7 @@ function startSquat(line) {
 
 // ---------- games: butterfly chase, follow the cursor, tag ----------
 function startGame(kind, ms, line) {
+  gain("play")
   removeItem()
   endGame()
   const g = { kind, until: performance.now() + ms, t0: performance.now() }
@@ -772,6 +777,13 @@ const SPECIAL = {
 }
 
 function pickNext() {
+  if (MOOD.mood < 25 && Math.random() < 0.35) {
+    S.facing = -S.facing
+    return doAction(pick(["sit", "shy", "idle"]), Math.random() < 0.3 ? { line: lineFor("sulky") } : {})
+  }
+  if (MOOD.mood >= 80 && Math.random() < 0.12) {
+    return doAction(pick(["jump", "spin", "wag"]), Math.random() < 0.4 ? { line: lineFor("joyful") } : {})
+  }
   // Hungry dogs beg now and then.
   if (Date.now() - S.lastFed > 3 * 60 * 60 * 1000 && Math.random() < 0.12) {
     doAction("beg", { line: lineFor("hungry") })
@@ -808,12 +820,17 @@ function arrive() {
     if (item.kind === "bone") {
       S.lastFed = Date.now()
       doAction("eat", { line: "냠냠! 맛있다!" })
+      gain("treat")
     }
     else if (item.kind === "gift") {
+      gain("play")
       burstHearts()
       spawnFx(["✨", "🎉"], 6)
       doAction("happy", { line: pick(["선물이다! 고마워요!", "우와~ 최고의 선물!"]) })
-    } else doAction("happy", { line: "잡았다! 또 던져줘!" })
+    } else {
+      doAction("happy", { line: "잡았다! 또 던져줘!" })
+      gain("play")
+    }
     return
   }
   if (S.script && nextStep()) return
@@ -1030,7 +1047,9 @@ function endDrag() {
     return
   }
   burstHearts()
-  doAction("happy", { line: lineFor("pet") })
+  const sulky = MOOD.mood < 25
+  doAction(sulky ? "shy" : "happy", { line: lineFor(sulky ? "sulkyPet" : "pet") })
+  gain("pet")
 }
 
 window.addEventListener("resize", () => {
@@ -1050,6 +1069,7 @@ window.pet.onCommand(async ({ type, text }) => {
   else if (type.startsWith("trick:")) {
     const t = type.slice(6)
     if (S.action === "fall") return
+    gain("trick")
     if (SPECIAL[t]) SPECIAL[t]()
     else if (TRICKS.includes(t)) doAction(t, { line: lineFor(t) })
   }
@@ -1070,6 +1090,8 @@ async function comeToCursor(line) {
 window.pet.onChat((text) => handleChat(text))
 window.dispatchChat = (text) => handleChat(text) // used by the smoke test
 async function handleChat(text) {
+  gain("chat")
+  if (moodChat(text)) return
   if (await handleReminderChat(text)) return
   const ctx = { desktop: true, name: S.name, ownerName: S.ownerName, hungry: Date.now() - S.lastFed > 2 * 60 * 60 * 1000 }
   const r = window.dogBrain.reply(text, ctx)
@@ -1134,6 +1156,7 @@ function applySettings(s) {
   S.sound = s.sound
   S.ownerName = s.ownerName || ""
   S.care = s.care !== false
+  loadMood(s.petState)
   S.sprite = !s.customPhoto
   petEl.classList.toggle("sprite", S.sprite)
   if (!s.sound && "speechSynthesis" in window) window.speechSynthesis.cancel()
@@ -1185,6 +1208,113 @@ setInterval(() => {
   if (now < S.nextCall || S.idleSeconds > 60) return
   if (callOwner()) S.nextCall = now + (15 + Math.random() * 10) * 60 * 1000
 }, 20000)
+
+// ---------- mood (기분) and bond (친밀도) ----------
+// Mood 0-100 goes up with petting, treats, play and chat, and slowly down while the owner
+// works without paying attention (below 25 the dog sulks). Bond points only grow and give levels.
+const BOND_LEVELS = [0, 30, 80, 150, 250, 400, 600, 850, 1150, 1500]
+const BOND_TITLES = ["처음 만난 사이", "아는 사이", "친구", "단짝", "베프", "가족", "껌딱지", "소울메이트", "평생 친구", "우주 최강 단짝"]
+// [mood +, bond +, bond cap per day]
+const GAINS = { pet: [3, 1, 20], treat: [15, 3, 30], play: [8, 2, 30], chat: [2, 1, 30], trick: [4, 2, 30] }
+const MOOD = { mood: 70, bond: 0, day: "", daily: {}, loaded: false, dirty: false }
+
+function bondLevel(b = MOOD.bond) {
+  let level = 1
+  BOND_LEVELS.forEach((t, i) => {
+    if (b >= t) level = i + 1
+  })
+  return level
+}
+function moodFace(m = MOOD.mood) {
+  return m >= 80 ? "😆" : m >= 60 ? "😊" : m >= 40 ? "🙂" : m >= 25 ? "😐" : "😤"
+}
+function moodWord(m = MOOD.mood) {
+  return m >= 80 ? "최고" : m >= 60 ? "좋음" : m >= 40 ? "보통" : m >= 25 ? "심심함" : "삐짐"
+}
+function dayRoll() {
+  const day = new Date().toDateString()
+  if (MOOD.day !== day) Object.assign(MOOD, { day, daily: {} })
+}
+function loadMood(p) {
+  if (MOOD.loaded) return
+  MOOD.loaded = true
+  if (!p) return
+  const hours = Math.max(0, (Date.now() - (p.at || Date.now())) / 3.6e6)
+  MOOD.mood = clamp(Math.round((p.mood ?? 70) - Math.min(30, hours * 2)), 0, 100) // missed you while the PC was off
+  MOOD.bond = Math.max(0, p.bond || 0)
+  MOOD.day = p.day || ""
+  MOOD.daily = p.daily || {}
+}
+function saveMood() {
+  if (!MOOD.dirty) return
+  MOOD.dirty = false
+  window.pet.savePetState({ mood: MOOD.mood, bond: MOOD.bond, day: MOOD.day, daily: MOOD.daily, at: Date.now(), level: bondLevel(), title: BOND_TITLES[bondLevel() - 1], face: moodFace(), word: moodWord() })
+}
+setInterval(saveMood, 20 * 1000)
+window.addEventListener("beforeunload", saveMood)
+
+function gain(kind) {
+  const g = GAINS[kind]
+  if (!g) return
+  dayRoll()
+  const wasSulky = MOOD.mood < 25
+  const before = bondLevel()
+  MOOD.mood = clamp(MOOD.mood + g[0], 0, 100)
+  const used = MOOD.daily[kind] || 0
+  const add = Math.max(0, Math.min(g[1], g[2] - used))
+  MOOD.daily[kind] = used + add
+  MOOD.bond += add
+  if (!MOOD.daily.first) {
+    MOOD.daily.first = 1 // the first hello of the day is worth a little extra
+    MOOD.bond += 5
+  }
+  MOOD.dirty = true
+  const after = bondLevel()
+  if (after > before) setTimeout(() => levelUp(after), 1600)
+  else if (wasSulky && MOOD.mood >= 25) setTimeout(() => doAction("jump", { line: lineFor("unsulk") }), 1600)
+}
+
+function levelUp(level) {
+  burstHearts()
+  spawnFx(["❤️", "✨", "🎉"], 10)
+  const line = `친밀도 레벨 ${level}! 우리는 이제 "${BOND_TITLES[level - 1]}"예요! ${"❤️".repeat(Math.min(level, 5))}`
+  doAction("jump", { line, duration: 3000 })
+  setTimeout(() => say(line, 7000), 50)
+  MOOD.dirty = true
+  saveMood()
+}
+
+function moodStatus() {
+  const level = bondLevel()
+  const next = BOND_LEVELS[level]
+  const toNext = next === undefined ? "최고 레벨이에요! 👑" : `다음 레벨까지 ${next - MOOD.bond}점!`
+  return `기분 ${moodFace()} ${moodWord()} (${MOOD.mood}점)\n친밀도 Lv.${level} "${BOND_TITLES[level - 1]}" ${"❤️".repeat(Math.min(level, 5))}\n${toNext}`
+}
+window.__mood = { MOOD, gain, moodStatus, bondLevel } // smoke test
+
+function moodChat(text) {
+  if (!/(기분|친밀도|우리\s*(사이|관계)|레벨|컨디션)/.test(text)) return false
+  const line = moodStatus()
+  window.pet.chatReply(line)
+  doAction(MOOD.mood < 25 ? "shy" : MOOD.mood >= 60 ? "wag" : "sit", { duration: 3000 })
+  setTimeout(() => say(line, 6000), 50)
+  return true
+}
+
+// Mood drifts down while the owner is at the PC but busy (not while away or asleep).
+setInterval(() => {
+  if (!MOOD.loaded || (S.idleSeconds || 0) >= 300 || ["sleep", "nap"].includes(S.action)) return
+  const hungry = Date.now() - S.lastFed > 3 * 60 * 60 * 1000
+  MOOD.mood = clamp(MOOD.mood - (hungry ? 2 : 1), 0, 100)
+  MOOD.dirty = true
+}, 6 * 60 * 1000)
+
+// A sulking dog says so now and then.
+setInterval(() => {
+  if (MOOD.mood >= 25 || careBusy() || (S.idleSeconds || 0) >= 300) return
+  S.facing = -S.facing
+  doAction("shy", { line: lineFor("sulky"), duration: 3500 })
+}, 7 * 60 * 1000)
 
 // ---------- reminders ("3시에 회의 알려줘") ----------
 async function handleReminderChat(text) {
