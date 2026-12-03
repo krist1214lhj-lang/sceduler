@@ -4,6 +4,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, dialog, powerMonitor, Notification } = require("electron")
 const path = require("path")
 const fs = require("fs")
+const winwatch = require("./winwatch")
 // Auto update: the installed app checks the download page for a newer version by itself,
 // so friends never need a new file sent to them again.
 let autoUpdater = null
@@ -24,7 +25,7 @@ if (!SMOKE_DIR && !app.requestSingleInstanceLock()) {
 app.setAppUserModelId("com.ppo.desktoppet")
 
 const ASSETS = path.join(__dirname, "assets")
-const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [], weatherOn: true, city: "서울" }
+const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [], weatherOn: true, city: "서울", perchOn: true }
 
 let settings = { ...DEFAULTS }
 let petWin = null
@@ -78,6 +79,8 @@ function publicSettings() {
     care: settings.care !== false,
     petState: settings.petState || null,
     weatherOn: settings.weatherOn !== false,
+    perchOn: settings.perchOn !== false,
+    perchSupported: process.platform === "win32",
     city: settings.city || "서울",
     cities: Object.keys(CITIES),
     autoStart: getAutoStart(),
@@ -95,6 +98,7 @@ function update(patch) {
   const cityChanged = (patch.city && patch.city !== settings.city) || (patch.weatherOn === true && settings.weatherOn === false)
   settings = { ...settings, ...patch }
   if (cityChanged) setTimeout(fetchWeather, 500)
+  if ("perchOn" in patch) syncWindowWatch()
   saveSettings()
   broadcast()
 }
@@ -334,6 +338,8 @@ function buildTrayMenu() {
         ["tag", "🏃 잡기 놀이"],
         ["drink", "💧 물 마시기"],
         ["doorbell", "📦 딩동! 택배"],
+        ["perch", "🪟 창 위로 올라가기"],
+        ["down", "⬇️ 창에서 내려오기"],
       ].map(([t, label]) => ({ label, click: () => sendCommand(`trick:${t}`) })),
     },
     { label: "🎾 공 던져 주기", click: () => sendCommand("ball") },
@@ -435,6 +441,7 @@ ipcMain.handle("update-settings", (_e, patch) => {
   if (typeof patch.ownerName === "string") allowed.ownerName = patch.ownerName.slice(0, 10)
   if (typeof patch.care === "boolean") allowed.care = patch.care
   if (typeof patch.weatherOn === "boolean") allowed.weatherOn = patch.weatherOn
+  if (typeof patch.perchOn === "boolean") allowed.perchOn = patch.perchOn
   if (typeof patch.city === "string" && CITIES[patch.city]) allowed.city = patch.city
   update(allowed)
   if (typeof patch.autoStart === "boolean") setAutoStart(patch.autoStart)
@@ -458,6 +465,26 @@ ipcMain.on("chat-send", (_e, text) => {
 ipcMain.on("chat-reply", (_e, text) => {
   if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send("chat-reply", text)
 })
+
+// ---------- other apps' windows, so 뽀식이 can climb on top of them ----------
+let lastEdges = ""
+function syncWindowWatch() {
+  if (settings.perchOn === false || SMOKE_DIR) {
+    winwatch.stop()
+    if (petWin && !petWin.isDestroyed()) petWin.webContents.send("windows", [])
+    lastEdges = ""
+    return
+  }
+  winwatch.start((raw) => {
+    if (!petWin || petWin.isDestroyed() || !petWin.isVisible()) return
+    const edges = winwatch.topEdges(raw, (r) => screen.screenToDipRect(null, r), petWin.getBounds())
+    const key = JSON.stringify(edges)
+    if (key === lastEdges) return
+    lastEdges = key
+    petWin.webContents.send("windows", edges)
+  })
+}
+app.on("will-quit", () => winwatch.stop())
 
 // ---------- weather (Open-Meteo: free, no key; only the chosen city's position is sent) ----------
 const CITIES = {
@@ -702,6 +729,11 @@ async function runSmokeTest() {
     ["66-weather-rain", "__weather.WX.lastRainShow = 0; S.script = null; __weather.weatherTick()", 2200],
     ["67-weather-chat", "window.dispatchChat('오늘 날씨 어때?')", 800],
     ["68-season", "__weather.placeDecoration(); S.script = null; doAction('wag', { line: __weather.seasonInfo(new Date(2026, 11, 25)).line, duration: 3000 })", 700],
+    ["69-perch-climb", "S.script = null; S.game = null; S.x = 400; __perch.onWindows([{ id: 'w1', left: 300, right: 900, top: 560 }]); __perch.climbWindow(true)", 1600],
+    ["70-perch-ride", "__perch.onWindows([{ id: 'w1', left: 420, right: 1020, top: 470 }])", 500],
+    ["71-perch-fall", "__perch.onWindows([])", 1800],
+    ["72-perch-drop", "__perch.onWindows([{ id: 'w2', left: 200, right: 1100, top: 640 }]); S.perch = null; S.x = 500; S.y = 100; S.vx = 0; S.vy = 0; doAction('fall')", 1500],
+    ["73-perch-down", "window.dispatchChat('내려와')", 1500],
     ["64-levelup", "__mood.MOOD.bond = 28; __mood.MOOD.daily = { first: 1 }; __mood.gain('treat')", 2200],
   ]
   for (const [label, code, ms] of steps) {
@@ -810,6 +842,7 @@ app.whenReady().then(() => {
   petWin.webContents.once("did-finish-load", () => setTimeout(checkReminders, 8000))
   setInterval(checkReminders, 10 * 1000)
   setTimeout(fetchWeather, 10 * 1000)
+  syncWindowWatch()
   setInterval(fetchWeather, 30 * 60 * 1000)
 })
 

@@ -5,6 +5,7 @@ const soundEl = document.getElementById("sound")
 const autoEl = document.getElementById("autoStart")
 const careEl = document.getElementById("care")
 const weatherEl = document.getElementById("weatherOn")
+const perchEl = document.getElementById("perchOn")
 const cityEl = document.getElementById("city")
 const sizeButtons = [...document.querySelectorAll("#size button")]
 
@@ -18,6 +19,8 @@ function render(s) {
   autoEl.checked = s.autoStart
   careEl.checked = s.care !== false
   weatherEl.checked = s.weatherOn !== false
+  perchEl.checked = s.perchOn !== false
+  document.getElementById("perchRow").style.display = s.perchSupported ? "" : "none"
   if (cityEl.options.length !== (s.cities || []).length) {
     cityEl.innerHTML = ""
     for (const c of s.cities || []) cityEl.add(new Option(c, c))
@@ -41,6 +44,7 @@ ownerEl.addEventListener("input", () => {
   ownerTimer = setTimeout(() => window.pet.updateSettings({ ownerName: ownerEl.value.trim() }), 300)
 })
 soundEl.addEventListener("change", () => window.pet.updateSettings({ sound: soundEl.checked }))
+perchEl.addEventListener("change", () => window.pet.updateSettings({ perchOn: perchEl.checked }))
 weatherEl.addEventListener("change", () => window.pet.updateSettings({ weatherOn: weatherEl.checked }))
 cityEl.addEventListener("change", () => window.pet.updateSettings({ city: cityEl.value }))
 careEl.addEventListener("change", () => window.pet.updateSettings({ care: careEl.checked }))

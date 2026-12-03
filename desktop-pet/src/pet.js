@@ -314,9 +314,10 @@ window.__petState = () => ({
   bubble: bubbleEl.classList.contains("show") ? bubbleEl.textContent : null,
   // The picture actually on screen (null = the dog is invisible: a bug the smoke test must catch).
   pic: S.sprite ? (shownSprite ? shownSprite.src.split("/").pop() : null) : "photo",
+  perch: S.perch ? S.perch.id : null,
 })
 
-const ground = () => S.H - S.h
+const ground = () => (S.perch ? S.perch.top - S.h : S.H - S.h)
 
 // What the dog calls the owner: their name with 님, or 주인님 until it knows it.
 const ownerLabel = () => (S.ownerName ? `${S.ownerName}님` : "주인님")
@@ -391,6 +392,7 @@ function doAction(a, opts = {}) {
   S.action = a
   setAnim(a)
   S.targetX = opts.targetX ?? null
+  if (S.perch && S.targetX !== null) S.targetX = clamp(S.targetX, perchMin(), perchMax())
   const range = DURATIONS[a]
   S.until = performance.now() + (opts.duration ?? (range ? between(range) : 20000))
   if (opts.line) say(opts.line)
@@ -552,6 +554,7 @@ function startSquat(line) {
 
 // ---------- games: butterfly chase, follow the cursor, tag ----------
 function startGame(kind, ms, line) {
+  hopDown()
   gain("play")
   removeItem()
   endGame()
@@ -777,6 +780,7 @@ const SPECIAL = {
 }
 
 function pickNext() {
+  if (perchTick()) return
   if (MOOD.mood < 25 && Math.random() < 0.35) {
     S.facing = -S.facing
     return doAction(pick(["sit", "shy", "idle"]), Math.random() < 0.3 ? { line: lineFor("sulky") } : {})
@@ -790,6 +794,7 @@ function pickNext() {
     return
   }
   const a = pickAction()
+  if (S.perch && ["peek", "zoomies", "chase", "follow", "tag", "followme"].includes(a)) return doAction("sit")
   if (SPECIAL[a]) return SPECIAL[a]()
   if (a === "follow") {
     if (!followCursor()) doAction("idle")
@@ -853,6 +858,7 @@ function burstHearts() {
 }
 
 function dropItem(kind) {
+  hopDown()
   removeItem()
   const el = document.createElement("div")
   el.className = `fx item-${kind}`
@@ -952,6 +958,7 @@ window.addEventListener("mousemove", (e) => {
     d.lastT = now
     if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 6) {
       d.moved = true
+      S.perch = null
       petEl.classList.add("dragging")
       doAction("drag", { line: lineFor("drag") })
     }
@@ -1070,6 +1077,8 @@ window.pet.onCommand(async ({ type, text }) => {
     const t = type.slice(6)
     if (S.action === "fall") return
     gain("trick")
+    if (t === "perch") return climbWindow(true)
+    if (t === "down") return hopDown(true)
     if (SPECIAL[t]) SPECIAL[t]()
     else if (TRICKS.includes(t)) doAction(t, { line: lineFor(t) })
   }
@@ -1079,6 +1088,7 @@ window.pet.onCommand(async ({ type, text }) => {
 })
 
 async function comeToCursor(line) {
+  hopDown()
   const c = await window.pet.getCursor()
   const tx = clamp(c.x - S.w / 2, 0, Math.max(0, S.W - S.w))
   if (S.action === "fall" || S.drag) return
@@ -1116,6 +1126,10 @@ async function handleChat(text) {
       return doAction("walk", { targetX: randomWalkX(), line: r.text })
     case "sleep":
       return goToBed(r.text)
+    case "perch":
+      return climbWindow(true)
+    case "down":
+      return hopDown(true)
     default:
       if (SPECIAL[r.action]) return SPECIAL[r.action](r.text)
       if (S.action === "sleep" && r.action !== "sleep") burstHearts()
@@ -1319,6 +1333,92 @@ setInterval(() => {
   S.facing = -S.facing
   doAction("shy", { line: lineFor("sulky"), duration: 3500 })
 }, 7 * 60 * 1000)
+
+// ---------- standing on top of other windows ----------
+// The main process sends the visible top edges of other apps' windows (Windows only).
+const PERCH = { edges: [], since: 0, stayMs: 0, nextClimb: performance.now() + 60000 }
+const perchMin = () => S.perch.left - S.w * 0.2
+const perchMax = () => S.perch.right - S.w * 0.8
+
+function landingEdge(fromBottom, toBottom) {
+  const cx = S.x + S.w / 2
+  return PERCH.edges.find((e) => e.id !== PERCH.skipId && e.top >= fromBottom - 1 && e.top <= toBottom + 1 && cx > e.left + 10 && cx < e.right - 10) || null
+}
+
+function onWindows(list) {
+  PERCH.edges = Array.isArray(list) ? list : []
+  if (!S.perch) return
+  const e = PERCH.edges.find((w) => w.id === S.perch.id)
+  const cx = S.x + S.w / 2
+  if (!e || Math.abs(e.top - S.perch.top) > 400 || cx < e.left - 5 || cx > e.right + 5) {
+    // The window closed, was minimized, covered or yanked away: fall off.
+    S.perch = null
+    if (!S.drag) {
+      S.vx = 0
+      S.vy = -150
+      doAction("fall", { line: pick(["으앗! 떨어진다~!", "어어어? 창이 사라졌어요!"]) })
+    }
+    return
+  }
+  // The window moved (both ends shifted the same): ride along with it.
+  const dl = e.left - S.perch.left
+  const dr = e.right - S.perch.right
+  if (Math.abs(dl - dr) < 3) S.x += dl
+  S.perch = e
+}
+window.pet.onWindows(onWindows)
+
+// Jump in an arc onto a window's top edge.
+function climbWindow(asked) {
+  if (S.drag || S.action === "fall") return false
+  const options = PERCH.edges.filter((e) => e.top < S.y + S.h - 40 && e.top > S.h + 20 && e.right - e.left >= S.w + 40)
+  if (!options.length) {
+    if (asked) doAction("sit", { line: "올라갈 창이 안 보여요~ 창을 하나 열어 줘요!" })
+    return false
+  }
+  const near = options.sort((a, b) => Math.abs((a.left + a.right) / 2 - S.x) - Math.abs((b.left + b.right) / 2 - S.x))[0]
+  const tx = clamp(S.x, near.left + 10, near.right - S.w - 10)
+  const ty = near.top - S.h
+  PERCH.skipId = null
+  const T = Math.max(0.6, 1.4 * Math.sqrt((2 * Math.max(0, S.y - ty)) / GRAVITY))
+  S.perch = null
+  doAction("fall", { line: pick(["영차! 창 위로 점프!", "저 위에 올라가 볼래요!", "높은 데 좋아~ 점프!"]) })
+  S.vx = (tx - S.x) / T
+  S.vy = (ty - S.y - 0.5 * GRAVITY * T * T) / T
+  PERCH.since = performance.now()
+  PERCH.stayMs = 40000 + Math.random() * 60000
+  return true
+}
+
+function hopDown(asked) {
+  if (!S.perch) {
+    if (asked) say("저 지금 바닥에 있어요~")
+    return false
+  }
+  PERCH.skipId = S.perch.id // jumping off: don't land on the same window again
+  S.perch = null
+  S.vx = (Math.random() < 0.5 ? -1 : 1) * 120
+  S.vy = -380
+  doAction("fall", asked ? { line: "폴짝! 내려왔어요~" } : {})
+  return true
+}
+
+// Called when the dog picks its next idle action.
+function perchTick() {
+  const now = performance.now()
+  if (S.perch) {
+    if (now - PERCH.since > PERCH.stayMs || Math.random() < 0.06) return hopDown()
+    if (Math.random() < 0.15) {
+      doAction("sit", { line: pick(["여기 높아서 좋다~", "창 위에서 보니까 다 보여요!", "여기 내 자리!"]) })
+      return true
+    }
+    return false
+  }
+  if (now < PERCH.nextClimb || !PERCH.edges.length) return false
+  PERCH.nextClimb = now + (90 + Math.random() * 150) * 1000
+  return Math.random() < 0.6 && climbWindow(false)
+}
+window.__perch = { PERCH, onWindows, climbWindow, hopDown } // smoke test
 
 // ---------- weather (from the main process) and seasons ----------
 const WX = { briefed: "", lastRainShow: 0, lastTempLine: 0, lastSeasonFx: 0, greeted: "" }
@@ -1583,7 +1683,17 @@ function loop(now) {
   } else if (a === "fall") {
     S.vy += GRAVITY * dt
     S.x += S.vx * dt
+    const prevY = S.y
     S.y += S.vy * dt
+    // Falling past the top edge of a window: land on it.
+    if (S.vy > 0 && !S.perch) {
+      const edge = landingEdge(prevY + S.h, S.y + S.h)
+      if (edge) {
+        S.perch = edge
+        S.y = ground()
+      }
+    }
+    if (S.y >= S.H - S.h) PERCH.skipId = null
     const span = Math.max(0, S.W - S.w)
     if (S.x < 0 || S.x > span) {
       S.vx = -S.vx * 0.5
@@ -1601,7 +1711,8 @@ function loop(now) {
         if (!S.greeted) {
           S.greeted = true
           line = S.ownerName ? `왈! ${ownerLabel()}! ${S.name} 왔어요!` : `왈! ${S.name} 왔어요!`
-        } else if (Math.random() < 0.5) line = lineFor("land")
+        } else if (S.perch && Math.random() < 0.7) line = pick(["창 위에 착지! 높다~", "영차! 올라왔다!", "여기 경치 좋아요~"])
+        else if (Math.random() < 0.5) line = lineFor("land")
         doAction("land", { line })
       }
     }
@@ -1630,6 +1741,7 @@ function loop(now) {
   }
 
   if (!S.free) S.x = clamp(S.x, 0, Math.max(0, S.W - S.w))
+  if (S.perch && S.action !== "fall" && S.action !== "drag") S.x = clamp(S.x, perchMin(), perchMax())
   // The dog may walk out from under a resting cursor: let clicks through again.
   if (!S.ignoring && !S.drag && !isOverPet(S.mouseX, S.mouseY)) {
     setIgnore(true)

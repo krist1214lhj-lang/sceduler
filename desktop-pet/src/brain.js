@@ -18,6 +18,8 @@ function owner(ctx) {
 
 // Each rule: words to look for, then a reply (string list or function) and an optional action.
 const RULES = [
+  { test: /(창\s*위|올라가|올라와)/, reply: () => ({ text: pick(["영차! 창 위로 점프!", "높은 데 올라가 볼래요!"]), action: "perch" }) },
+  { test: /(내려와|내려가)/, reply: () => ({ text: pick(["폴짝! 내려왔어요~", "내려갈게요!"]), action: "down" }) },
   {
     // Timed reminders live in the desktop pet (it keeps them and rings on time); everywhere else, explain how.
     test: /(알림|((\d+|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(시|분)[^]*(알려|깨워)))/,
@@ -149,6 +151,8 @@ export const SUGGESTIONS = [
 // The KakaoTalk bot shows one picture per answer. Actions without a picture of their own borrow one.
 export const PICTURE_FOR_ACTION = {
   wag: "front",
+  perch: "jump",
+  down: "jump",
   happy: "jump",
   treat: "eat",
   ball: "run",
