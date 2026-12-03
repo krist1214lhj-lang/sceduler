@@ -1092,6 +1092,7 @@ window.dispatchChat = (text) => handleChat(text) // used by the smoke test
 async function handleChat(text) {
   gain("chat")
   if (moodChat(text)) return
+  if (weatherChat(text)) return
   if (await handleReminderChat(text)) return
   const ctx = { desktop: true, name: S.name, ownerName: S.ownerName, hungry: Date.now() - S.lastFed > 2 * 60 * 60 * 1000 }
   const r = window.dogBrain.reply(text, ctx)
@@ -1156,6 +1157,9 @@ function applySettings(s) {
   S.sound = s.sound
   S.ownerName = s.ownerName || ""
   S.care = s.care !== false
+  S.weatherOn = s.weatherOn !== false
+  if (!S.weatherOn) S.weather = null
+  placeDecoration()
   loadMood(s.petState)
   S.sprite = !s.customPhoto
   petEl.classList.toggle("sprite", S.sprite)
@@ -1315,6 +1319,139 @@ setInterval(() => {
   S.facing = -S.facing
   doAction("shy", { line: lineFor("sulky"), duration: 3500 })
 }, 7 * 60 * 1000)
+
+// ---------- weather (from the main process) and seasons ----------
+const WX = { briefed: "", lastRainShow: 0, lastTempLine: 0, lastSeasonFx: 0, greeted: "" }
+const wxKind = (w) => (!w ? "" : w.word === "눈" ? "snow" : ["비", "소나기", "천둥번개"].includes(w.word) ? "rain" : "")
+
+function weatherSummary(w = S.weather) {
+  if (!w) return null
+  let tip = ""
+  if (wxKind(w) === "rain" || w.rain >= 50) tip = "우산 꼭 챙겨요! ☂️"
+  else if (wxKind(w) === "snow") tip = "길 미끄러우니까 조심해요! ⛄"
+  else if (w.min <= -5) tip = "엄청 추워요! 목도리 꼭 해요! 🧣"
+  else if (w.min <= 3) tip = "쌀쌀해요, 따뜻하게 입어요! 🧥"
+  else if (w.max >= 31) tip = "너무 더워요! 물 많이 마셔요! 💧"
+  else if (w.code <= 1) tip = "산책하기 좋은 날씨예요! 🐾"
+  return `${w.icon} 지금 ${w.city} ${w.temp}도, ${w.word}!\n오늘 최고 ${w.max}도 / 최저 ${w.min}도, 비 올 확률 ${w.rain}%\n${tip}`.trim()
+}
+
+function weatherChat(text) {
+  if (!S.weather || !/(날씨|기온|몇\s*도|우산|비\s*와\?|비\s*올까|더워\?|추워\?)/.test(text)) return false
+  const line = weatherSummary()
+  window.pet.chatReply(line)
+  doAction(wxKind(S.weather) === "rain" ? "sit" : "wag", { duration: 3000 })
+  setTimeout(() => say(line, 7000), 50)
+  return true
+}
+
+function onWeather(w) {
+  if (!S.weatherOn) return
+  S.weather = w
+  weatherTick()
+}
+window.pet.onWeather(onWeather)
+
+function weatherTick() {
+  const w = S.weather
+  if (!w || careBusy() || (S.idleSeconds || 0) >= 300) return
+  const now = Date.now()
+  const d = new Date()
+  const day = d.toDateString()
+  // Morning briefing: the first time the owner is at the PC each day (after 6 a.m.).
+  if (WX.briefed !== day && d.getHours() >= 6) {
+    WX.briefed = day
+    const line = `${ownerLabel()}, 오늘 날씨 알려 줄게요!\n` + weatherSummary(w)
+    doAction(wxKind(w) === "rain" ? "sit" : "jump", { duration: 3200 })
+    setTimeout(() => say(line, 9000), 50)
+    return
+  }
+  // It is raining or snowing outside right now: show it now and then.
+  const kind = wxKind(w)
+  if (kind && now - WX.lastRainShow > 75 * 60000) {
+    WX.lastRainShow = now
+    if (kind === "rain") SPECIAL.rain(`밖에 진짜 비 와요! ${ownerLabel()}, 나갈 때 우산! ☂️`)
+    else SPECIAL.snow(`밖에 진짜 눈 와요!! ${ownerLabel()}, 눈 온다 눈~! ⛄`)
+    return
+  }
+  if (now - WX.lastTempLine > 3 * 3600000) {
+    if (w.temp >= 30) {
+      WX.lastTempLine = now
+      return doAction("drink", { line: `헥헥… 밖이 ${w.temp}도래요! ${ownerLabel()}도 물 마셔요 💧` })
+    }
+    if (w.temp <= -3) {
+      WX.lastTempLine = now
+      return doAction("shake", { line: `부르르… 밖이 ${w.temp}도래요! ${ownerLabel()}, 따뜻하게 입어요 🧣` })
+    }
+  }
+}
+setInterval(weatherTick, 5 * 60000)
+
+// Seasons and special days (the PC's calendar).
+function seasonInfo(d = new Date()) {
+  const m = d.getMonth() + 1
+  const day = d.getDate()
+  const special = {
+    "1-1": ["새해 복 많이 받으세요! 올해도 같이 놀아요! 🎍", "🎍"],
+    "2-14": ["오늘은 발렌타인데이! 초콜릿은 강아지한테 안 돼요~ 마음만 받을게요 💝", "💝"],
+    "3-1": ["오늘은 삼일절이에요! 🇰🇷", "🇰🇷"],
+    "3-14": ["오늘은 화이트데이! 사탕보다 간식이 좋아요~ 🍭", "🍭"],
+    "5-5": ["오늘은 어린이날! 저도 아기 강아지 마음으로 놀래요! 🎈", "🎈"],
+    "5-8": ["오늘은 어버이날! 부모님께 전화 한 통 어때요? 💐", "💐"],
+    "8-15": ["오늘은 광복절이에요! 🇰🇷", "🇰🇷"],
+    "10-3": ["오늘은 개천절이에요! 🇰🇷", "🇰🇷"],
+    "10-9": ["오늘은 한글날! 저도 한글 잘 읽어요~ 왈! 📜", "📜"],
+    "10-31": ["오늘은 할로윈! 사탕 안 주면 장난칠 거예요~ 🎃", "🎃"],
+    "12-24": ["내일은 크리스마스! 산타 할아버지 오실까요? 🎅", "🎄"],
+    "12-25": ["메리 크리스마스!! 🎄 선물… 저는 간식이면 돼요!", "🎄"],
+    "12-31": ["올해 마지막 날이에요! 올해도 같이 있어서 행복했어요 💕", "🎆"],
+  }[`${m}-${day}`]
+  const season =
+    m === 12 ? ["12월이에요! 곧 크리스마스~ 🎄 따뜻하게 지내요!", "🎄", "❄️"]
+    : m <= 2 ? ["겨울이에요! 추우니까 감기 조심해요 ⛄", "⛄", "❄️"]
+    : m <= 5 ? ["봄이에요! 꽃 피는 계절~ 산책 가고 싶다 🌸", "🌷", "🌸"]
+    : m <= 8 ? ["여름이에요! 덥지만 수박은 맛있어요 🍉", "🍉", ""]
+    : ["가을이에요! 낙엽 밟으면 바스락바스락~ 🍂", "🍁", "🍂"]
+  return { line: special ? special[0] : season[0], deco: special ? special[1] : season[1], fall: season[2] }
+}
+
+// A little seasonal decoration sits on the floor (a tree in December, a pumpkin at Halloween…).
+let decoEl = null
+function placeDecoration() {
+  const info = seasonInfo()
+  if (!S.weatherOn) {
+    if (decoEl) decoEl.remove()
+    decoEl = null
+    return
+  }
+  if (!decoEl) {
+    decoEl = document.createElement("span")
+    decoEl.className = "fx deco"
+    fxEl.appendChild(decoEl)
+  }
+  decoEl.textContent = info.deco
+  decoEl.style.left = `${Math.round(S.W * 0.82)}px`
+  decoEl.style.top = `${Math.round(S.H - 46)}px`
+}
+window.addEventListener("resize", placeDecoration)
+
+setInterval(() => {
+  if (!S.weatherOn || careBusy() || (S.idleSeconds || 0) >= 300) return
+  const d = new Date()
+  const info = seasonInfo(d)
+  const day = d.toDateString()
+  placeDecoration()
+  if (WX.greeted !== day && WX.briefed === day) {
+    // After the weather briefing, a seasonal hello once a day.
+    WX.greeted = day
+    return doAction("wag", { line: info.line, duration: 3500 })
+  }
+  if (info.fall && !wxKind(S.weather) && Date.now() - WX.lastSeasonFx > 50 * 60000) {
+    WX.lastSeasonFx = Date.now()
+    weather(info.fall, 18, info.fall === "❄️" ? "snowfall" : "rainfall slow", 8000)
+  }
+}, 3 * 60000)
+window.__weather = { onWeather, weatherTick, seasonInfo, WX, placeDecoration } // smoke test
 
 // ---------- reminders ("3시에 회의 알려줘") ----------
 async function handleReminderChat(text) {

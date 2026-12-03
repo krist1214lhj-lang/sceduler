@@ -24,7 +24,7 @@ if (!SMOKE_DIR && !app.requestSingleInstanceLock()) {
 app.setAppUserModelId("com.ppo.desktoppet")
 
 const ASSETS = path.join(__dirname, "assets")
-const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [] }
+const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [], weatherOn: true, city: "서울" }
 
 let settings = { ...DEFAULTS }
 let petWin = null
@@ -77,6 +77,9 @@ function publicSettings() {
     sound: settings.sound,
     care: settings.care !== false,
     petState: settings.petState || null,
+    weatherOn: settings.weatherOn !== false,
+    city: settings.city || "서울",
+    cities: Object.keys(CITIES),
     autoStart: getAutoStart(),
     displays: screen.getAllDisplays().length,
   }
@@ -89,7 +92,9 @@ function broadcast() {
 }
 
 function update(patch) {
+  const cityChanged = (patch.city && patch.city !== settings.city) || (patch.weatherOn === true && settings.weatherOn === false)
   settings = { ...settings, ...patch }
+  if (cityChanged) setTimeout(fetchWeather, 500)
   saveSettings()
   broadcast()
 }
@@ -190,8 +195,8 @@ function openSettings() {
     return
   }
   settingsWin = new BrowserWindow({
-    width: 400,
-    height: 600,
+    width: 420,
+    height: 720,
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -279,6 +284,7 @@ function buildTrayMenu() {
   const template = [
     ...(settings.asleep ? [{ label: `☀️ ${name} 깨우기`, click: () => sendCommand("wake") }] : []),
     moodMenuItem(),
+    ...(weatherMenuItem() ? [weatherMenuItem()] : []),
     { type: "separator" },
     { label: `💬 ${name}랑 대화하기`, click: openChat },
     reminderMenu(),
@@ -428,6 +434,8 @@ ipcMain.handle("update-settings", (_e, patch) => {
   if (typeof patch.sound === "boolean") allowed.sound = patch.sound
   if (typeof patch.ownerName === "string") allowed.ownerName = patch.ownerName.slice(0, 10)
   if (typeof patch.care === "boolean") allowed.care = patch.care
+  if (typeof patch.weatherOn === "boolean") allowed.weatherOn = patch.weatherOn
+  if (typeof patch.city === "string" && CITIES[patch.city]) allowed.city = patch.city
   update(allowed)
   if (typeof patch.autoStart === "boolean") setAutoStart(patch.autoStart)
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.setTitle(`${dogName()} 설정`)
@@ -450,6 +458,72 @@ ipcMain.on("chat-send", (_e, text) => {
 ipcMain.on("chat-reply", (_e, text) => {
   if (chatWin && !chatWin.isDestroyed()) chatWin.webContents.send("chat-reply", text)
 })
+
+// ---------- weather (Open-Meteo: free, no key; only the chosen city's position is sent) ----------
+const CITIES = {
+  서울: [37.57, 126.98], 인천: [37.46, 126.71], 수원: [37.26, 127.03], 성남: [37.42, 127.13], 고양: [37.66, 126.83],
+  용인: [37.24, 127.18], 춘천: [37.88, 127.73], 강릉: [37.75, 128.88], 원주: [37.34, 127.92], 청주: [36.64, 127.49],
+  천안: [36.81, 127.11], 대전: [36.35, 127.38], 세종: [36.48, 127.29], 전주: [35.82, 127.15], 광주: [35.16, 126.85],
+  목포: [34.81, 126.39], 여수: [34.76, 127.66], 대구: [35.87, 128.6], 포항: [36.02, 129.34], 안동: [36.57, 128.73],
+  부산: [35.18, 129.08], 울산: [35.54, 129.31], 창원: [35.23, 128.68], 진주: [35.18, 128.11], 제주: [33.5, 126.53],
+}
+let lastWeather = null
+
+function weatherWord(code) {
+  if (code === 0) return ["맑음", "☀️"]
+  if (code <= 2) return ["구름 조금", "🌤️"]
+  if (code === 3) return ["흐림", "☁️"]
+  if (code === 45 || code === 48) return ["안개", "🌫️"]
+  if (code >= 51 && code <= 67) return ["비", "🌧️"]
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return ["눈", "🌨️"]
+  if (code >= 80 && code <= 82) return ["소나기", "🌦️"]
+  if (code >= 95) return ["천둥번개", "⛈️"]
+  return ["흐림", "☁️"]
+}
+
+async function fetchWeather() {
+  if (settings.weatherOn === false || SMOKE_DIR) return
+  const city = CITIES[settings.city] ? settings.city : "서울"
+  const [lat, lon] = CITIES[city]
+  const url =
+    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+    "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+    "&timezone=Asia%2FSeoul&forecast_days=1"
+  try {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 15000)
+    const res = await fetch(url, { signal: ctrl.signal })
+    clearTimeout(timer)
+    if (!res.ok) return
+    const j = await res.json()
+    const code = Number(j.current?.weather_code)
+    const [word, icon] = weatherWord(code)
+    const [dayWord] = weatherWord(Number(j.daily?.weather_code?.[0]))
+    lastWeather = {
+      city,
+      code,
+      word,
+      icon,
+      temp: Math.round(Number(j.current?.temperature_2m)),
+      max: Math.round(Number(j.daily?.temperature_2m_max?.[0])),
+      min: Math.round(Number(j.daily?.temperature_2m_min?.[0])),
+      rain: Math.round(Number(j.daily?.precipitation_probability_max?.[0]) || 0),
+      dayWord,
+      at: Date.now(),
+    }
+    if (petWin && !petWin.isDestroyed()) petWin.webContents.send("weather", lastWeather)
+    buildTrayMenu()
+  } catch {
+    // offline: try again next time
+  }
+}
+
+function weatherMenuItem() {
+  if (settings.weatherOn === false) return null
+  if (!lastWeather) return { label: `🌤️ ${settings.city || "서울"} 날씨 불러오는 중…`, enabled: false }
+  const w = lastWeather
+  return { label: `${w.icon} ${w.city} ${w.temp}°C ${w.word} (최고 ${w.max}° / 최저 ${w.min}°, 비 ${w.rain}%)`, enabled: false }
+}
 
 // ---------- 기분·친밀도 (kept by the pet window, stored here) ----------
 ipcMain.on("save-pet-state", (_e, st) => {
@@ -624,6 +698,10 @@ async function runSmokeTest() {
     ["61-mood-status", "window.dispatchChat('기분 어때?')", 600],
     ["62-sulky", "__mood.MOOD.mood = 10; S.script = null; pickNext(); S.idleSeconds = 0; window.dispatchChat('친밀도 알려줘')", 700],
     ["63-unsulk", "__mood.MOOD.mood = 10; window.pet.command('treat')", 4500],
+    ["65-weather-brief", "__weather.WX.briefed = ''; S.script = null; S.game = null; S.idleSeconds = 0; __weather.onWeather({ city: '서울', code: 61, word: '비', icon: '🌧️', temp: 4, max: 7, min: 1, rain: 80, dayWord: '비', at: Date.now() })", 1200],
+    ["66-weather-rain", "__weather.WX.lastRainShow = 0; S.script = null; __weather.weatherTick()", 2200],
+    ["67-weather-chat", "window.dispatchChat('오늘 날씨 어때?')", 800],
+    ["68-season", "__weather.placeDecoration(); S.script = null; doAction('wag', { line: __weather.seasonInfo(new Date(2026, 11, 25)).line, duration: 3000 })", 700],
     ["64-levelup", "__mood.MOOD.bond = 28; __mood.MOOD.daily = { first: 1 }; __mood.gain('treat')", 2200],
   ]
   for (const [label, code, ms] of steps) {
@@ -731,6 +809,8 @@ app.whenReady().then(() => {
   setupUpdater()
   petWin.webContents.once("did-finish-load", () => setTimeout(checkReminders, 8000))
   setInterval(checkReminders, 10 * 1000)
+  setTimeout(fetchWeather, 10 * 1000)
+  setInterval(fetchWeather, 30 * 60 * 1000)
 })
 
 app.on("window-all-closed", (e) => e.preventDefault())

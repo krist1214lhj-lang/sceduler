@@ -4,6 +4,8 @@ const previewEl = document.getElementById("preview")
 const soundEl = document.getElementById("sound")
 const autoEl = document.getElementById("autoStart")
 const careEl = document.getElementById("care")
+const weatherEl = document.getElementById("weatherOn")
+const cityEl = document.getElementById("city")
 const sizeButtons = [...document.querySelectorAll("#size button")]
 
 function render(s) {
@@ -15,6 +17,13 @@ function render(s) {
   soundEl.checked = s.sound
   autoEl.checked = s.autoStart
   careEl.checked = s.care !== false
+  weatherEl.checked = s.weatherOn !== false
+  if (cityEl.options.length !== (s.cities || []).length) {
+    cityEl.innerHTML = ""
+    for (const c of s.cities || []) cityEl.add(new Option(c, c))
+  }
+  cityEl.value = s.city || "서울"
+  cityEl.disabled = !weatherEl.checked
   sizeButtons.forEach((b) => b.classList.toggle("on", b.dataset.size === s.size))
 }
 
@@ -32,6 +41,8 @@ ownerEl.addEventListener("input", () => {
   ownerTimer = setTimeout(() => window.pet.updateSettings({ ownerName: ownerEl.value.trim() }), 300)
 })
 soundEl.addEventListener("change", () => window.pet.updateSettings({ sound: soundEl.checked }))
+weatherEl.addEventListener("change", () => window.pet.updateSettings({ weatherOn: weatherEl.checked }))
+cityEl.addEventListener("change", () => window.pet.updateSettings({ city: cityEl.value }))
 careEl.addEventListener("change", () => window.pet.updateSettings({ care: careEl.checked }))
 autoEl.addEventListener("change", () => window.pet.updateSettings({ autoStart: autoEl.checked }))
 sizeButtons.forEach((b) => b.addEventListener("click", () => window.pet.updateSettings({ size: b.dataset.size })))

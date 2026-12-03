@@ -20,6 +20,8 @@
     .seg { display: flex; gap: 6px; }
     .seg button.on { background: #f0a85a; border-color: #f0a85a; color: #fff; }
     label.check { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; cursor: pointer; }
+    .city { margin: -2px 0 10px 28px; font-size: 13px; }
+    .city select { font: inherit; padding: 3px 6px; border-radius: 6px; }
   </style>
 </head>
 <body>
@@ -62,6 +64,8 @@
 
   <div class="row">
     <label class="check"><input type="checkbox" id="sound" /> 🔊 말풍선을 소리로도 말하기</label>
+    <label class="check"><input type="checkbox" id="weatherOn" /> 🌤️ 날씨·계절 알려 주기 (아침 날씨, 비·눈 오면 알려 주기, 계절 장식)</label>
+    <div class="city">사는 곳: <select id="city"></select></div>
     <label class="check"><input type="checkbox" id="care" /> 💧 일상 챙기기 (1시간마다 기지개, 물·밥 시간 알려 주기)</label>
     <label class="check" id="autoRow"><input type="checkbox" id="autoStart" /> 🚀 컴퓨터 켜면 자동으로 나오기</label>
   </div>

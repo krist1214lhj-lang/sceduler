@@ -169,3 +169,5 @@ html, body {
 #pet.sprite .dog-howl { animation: sprite-howl 1.1s ease-in-out infinite }
 #pet.sprite .dog-think { animation: sprite-breathe 2.4s ease-in-out infinite }
 #pet.sprite .dog-drink { animation: sprite-nod .35s ease-in-out infinite }
+.rainfall.slow { font-size: 18px; animation-duration: 5s; }
+.deco { font-size: 30px; line-height: 1; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25)); }
