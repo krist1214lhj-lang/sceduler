@@ -143,7 +143,7 @@ const LINES = {
   sulky: (n, o) => [`흥… ${o} 나랑 안 놀아 줘서 삐졌어요…`, "흥! 안 볼 거예요… (힐끔)", `${o}… 심심해요… 쓰담쓰담 해 줘요…`, "칫… 나만 두고…"],
   sulkyPet: (n, o) => ["흥!… 그래도 조금 좋긴 해요…", "(힐끔) …한 번 더 쓰담쓰담 해 줘요", "칫… 간식 주면 풀릴지도…?"],
   unsulk: (n, o) => [`헤헤… 이제 안 삐졌어요! ${o} 최고! 💕`, "기분 풀렸어요! 놀아요 놀아요!"],
-  joyful: (n, o) => [`${o}랑 있으면 너무 행복해요! 💕`, "오늘 기분 최고다아~!", "신난다 신난다~!"],
+  joyful: (n, o) => [`${o}이랑 있으면 너무 행복해요! 💕`, "오늘 기분 최고다아~!", "신난다 신난다~!"],
   hungry: (n, o) => [`${o}… 배고파요… 간식 주세요~`, "꼬르륵… 간식 시간 아니에요?", "간식… 간식…!"],
   welcome: (n, o) => [`${o} 왔다!!`, `${o}! 기다렸어요! 왈왈!`, `어디 갔다 왔어요, ${o}~ 보고 싶었어요!`],
   nap: (n, o) => [`${o} 어디 갔지… 기다리다 잘래요 zzz`, "아무도 없네… 낮잠 자야지… zzz"],
@@ -727,7 +727,7 @@ const SPECIAL = {
     shootingStar()
     runScript([
       { a: "sit", d: 2400, face: 1, line: line || lineFor("star") },
-      { a: "shy", d: 2000, line: `소원은… ${ownerLabel()}랑 계속 노는 거! ✨` },
+      { a: "shy", d: 2000, line: `소원은… ${ownerLabel()}이랑 계속 노는 거! ✨` },
     ])
   },
   drink: (line) => {
@@ -1311,7 +1311,7 @@ function moodStatus() {
 window.__mood = { MOOD, gain, moodStatus, bondLevel } // smoke test
 
 function moodChat(text) {
-  if (!/(기분|친밀도|우리\s*(사이|관계)|레벨|컨디션)/.test(text)) return false
+  if (!/((기분|컨디션)\s*(어때|어떄|어떠|좋아\?|괜찮아\?|몇)|친밀도|우리\s*(사이|관계)|레벨)/.test(text)) return false
   const line = moodStatus()
   window.pet.chatReply(line)
   doAction(MOOD.mood < 25 ? "shy" : MOOD.mood >= 60 ? "wag" : "sit", { duration: 3000 })
