@@ -1,6 +1,7 @@
 // Windows only: lists the other apps' windows (position and stacking order) so 뽀식이 can
 // stand on top of them. A small PowerShell loop asks Windows every 0.4 s; no native modules.
 const { spawn } = require("child_process")
+const fs = require("fs")
 
 const SCRIPT = String.raw`
 $ErrorActionPreference = 'SilentlyContinue'
@@ -48,14 +49,41 @@ while ($true) {
 
 let child = null
 let buffer = ""
+let logFile = null
+const status = { running: false, lists: 0, error: "" }
 
-function start(onList) {
+function log(text) {
+  if (!logFile) return
+  try {
+    fs.appendFileSync(logFile, `[${new Date().toISOString()}] ${text}\n`)
+  } catch {
+    // ignore
+  }
+}
+
+function start(onList, logPath) {
   if (process.platform !== "win32" || child) return
-  child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"], {
+  logFile = logPath || null
+  try {
+    if (logFile && fs.existsSync(logFile) && fs.statSync(logFile).size > 200000) fs.unlinkSync(logFile)
+  } catch {
+    // ignore
+  }
+  // The script goes in as -EncodedCommand (UTF-16LE base64): piping a multi-line script
+  // through stdin makes PowerShell read it line by line and the C# block never compiles.
+  const encoded = Buffer.from(SCRIPT.replace("__PID__", String(process.pid)), "utf16le").toString("base64")
+  child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], {
     windowsHide: true,
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
   })
-  child.stdin.end(SCRIPT.replace("__PID__", String(process.pid)))
+  status.running = true
+  status.error = ""
+  log("started")
+  child.stderr.setEncoding("utf8")
+  child.stderr.on("data", (t) => {
+    status.error = String(t).slice(0, 300)
+    log(`stderr: ${String(t).slice(0, 2000)}`)
+  })
   child.stdout.setEncoding("utf8")
   child.stdout.on("data", (chunk) => {
     buffer += chunk
@@ -65,17 +93,25 @@ function start(onList) {
       buffer = buffer.slice(i + 1)
       if (!line.startsWith("[")) continue
       try {
-        onList(JSON.parse(line))
+        const list = JSON.parse(line)
+        status.lists++
+        if (status.lists === 1 || status.lists % 500 === 0) log(`list #${status.lists}: ${list.length} windows`)
+        onList(list)
       } catch {
         // half a line: wait for the next one
       }
     }
   })
-  child.on("exit", () => {
+  child.on("exit", (code) => {
+    log(`exit ${code}`)
+    status.running = false
     child = null
     buffer = ""
   })
-  child.on("error", () => {
+  child.on("error", (e) => {
+    log(`error ${e && e.message}`)
+    status.running = false
+    status.error = String(e && e.message)
     child = null
   })
 }
@@ -108,4 +144,4 @@ function topEdges(raw, toDip, bounds) {
   return out.slice(0, 12)
 }
 
-module.exports = { start, stop, topEdges }
+module.exports = { start, stop, topEdges, status }

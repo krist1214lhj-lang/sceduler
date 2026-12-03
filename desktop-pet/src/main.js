@@ -468,6 +468,16 @@ ipcMain.on("chat-reply", (_e, text) => {
 
 // ---------- other apps' windows, so 뽀식이 can climb on top of them ----------
 let lastEdges = ""
+let lastRaw = 0
+ipcMain.handle("perch-status", () => ({
+  platform: process.platform,
+  on: settings.perchOn !== false,
+  running: winwatch.status.running,
+  lists: winwatch.status.lists,
+  error: winwatch.status.error,
+  raw: lastRaw,
+  edges: lastEdges ? JSON.parse(lastEdges).length : 0,
+}))
 function syncWindowWatch() {
   if (settings.perchOn === false || SMOKE_DIR) {
     winwatch.stop()
@@ -477,12 +487,18 @@ function syncWindowWatch() {
   }
   winwatch.start((raw) => {
     if (!petWin || petWin.isDestroyed() || !petWin.isVisible()) return
-    const edges = winwatch.topEdges(raw, (r) => screen.screenToDipRect(null, r), petWin.getBounds())
+    lastRaw = raw.length
+    let edges = []
+    try {
+      edges = winwatch.topEdges(raw, (r) => screen.screenToDipRect(null, r), petWin.getBounds())
+    } catch (e) {
+      winwatch.status.error = String(e && e.message)
+    }
     const key = JSON.stringify(edges)
     if (key === lastEdges) return
     lastEdges = key
     petWin.webContents.send("windows", edges)
-  })
+  }, path.join(app.getPath("userData"), "windows-watch.log"))
 }
 app.on("will-quit", () => winwatch.stop())
 
@@ -734,6 +750,7 @@ async function runSmokeTest() {
     ["71-perch-fall", "__perch.onWindows([])", 1800],
     ["72-perch-drop", "__perch.onWindows([{ id: 'w2', left: 200, right: 1100, top: 640 }]); S.perch = null; S.x = 500; S.y = 100; S.vx = 0; S.vy = 0; doAction('fall')", 1500],
     ["73-perch-down", "window.dispatchChat('내려와')", 1500],
+    ["74-perch-none", "__perch.onWindows([]); window.dispatchChat('창 위로 올라가')", 900],
     ["64-levelup", "__mood.MOOD.bond = 28; __mood.MOOD.daily = { first: 1 }; __mood.gain('treat')", 2200],
   ]
   for (const [label, code, ms] of steps) {

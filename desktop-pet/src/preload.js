@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld("pet", {
   onChatReply: (fn) => ipcRenderer.on("chat-reply", (_e, text) => fn(text)),
   // reminders ("3시에 회의 알려줘"): kept by the main process so they survive a restart
   // 기분·친밀도: saved quietly (no settings broadcast)
+  perchStatus: () => ipcRenderer.invoke("perch-status"),
   onWindows: (fn) => ipcRenderer.on("windows", (_e, list) => fn(list)),
   onWeather: (fn) => ipcRenderer.on("weather", (_e, data) => fn(data)),
   savePetState: (state) => ipcRenderer.send("save-pet-state", state),

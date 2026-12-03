@@ -1371,9 +1371,9 @@ window.pet.onWindows(onWindows)
 // Jump in an arc onto a window's top edge.
 function climbWindow(asked) {
   if (S.drag || S.action === "fall") return false
-  const options = PERCH.edges.filter((e) => e.top < S.y + S.h - 40 && e.top > S.h + 20 && e.right - e.left >= S.w + 40)
+  const options = PERCH.edges.filter((e) => e.top < S.y + S.h - 40 && e.top >= S.h + 2 && e.right - e.left >= S.w + 40)
   if (!options.length) {
-    if (asked) doAction("sit", { line: "올라갈 창이 안 보여요~ 창을 하나 열어 줘요!" })
+    if (asked) explainNoWindow()
     return false
   }
   const near = options.sort((a, b) => Math.abs((a.left + a.right) / 2 - S.x) - Math.abs((b.left + b.right) / 2 - S.x))[0]
@@ -1390,12 +1390,35 @@ function climbWindow(asked) {
   return true
 }
 
+// Says why there is nothing to climb, so the owner can tell what is wrong.
+async function explainNoWindow() {
+  let st = null
+  try {
+    st = await window.pet.perchStatus()
+  } catch {
+    st = null
+  }
+  let line = "올라갈 창이 안 보여요~ 창을 하나 열어 줘요!"
+  if (st) {
+    if (st.platform !== "win32") line = "창 위에 올라가기는 윈도우에서만 돼요~"
+    else if (!st.on) line = "설정에서 '창 위로 올라가기'가 꺼져 있어요!"
+    else if (!st.running && st.error) line = `창 찾기가 멈췄어요… (오류: ${st.error.slice(0, 60)})`
+    else if (!st.lists) line = "창을 찾는 중이에요… 10초 뒤에 다시 말해 줘요!"
+    else if (!st.edges) line = `창 ${st.raw}개가 보이는데 올라설 자리가 없어요… 창을 화면 가운데로 옮겨 줘요!`
+    else line = `창 ${st.edges}개 위에 자리가 있는데… 제가 서 있는 곳보다 높은 창이 없어요!`
+  }
+  doAction("sit", { line, duration: 4000 })
+  setTimeout(() => say(line, 8000), 50)
+  window.pet.chatReply(line)
+}
+
 function hopDown(asked) {
   if (!S.perch) {
     if (asked) say("저 지금 바닥에 있어요~")
     return false
   }
   PERCH.skipId = S.perch.id // jumping off: don't land on the same window again
+  PERCH.nextClimb = performance.now() + (90 + Math.random() * 120) * 1000
   S.perch = null
   S.vx = (Math.random() < 0.5 ? -1 : 1) * 120
   S.vy = -380
