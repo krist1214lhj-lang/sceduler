@@ -1028,9 +1028,10 @@ window.addEventListener("resize", () => {
 })
 
 // ---------- commands from the tray ----------
-window.pet.onCommand(async ({ type }) => {
+window.pet.onCommand(async ({ type, text }) => {
   if (S.drag) return
-  if (type === "treat") dropItem("bone")
+  if (type === "announce") doAction("jump", { line: text })
+  else if (type === "treat") dropItem("bone")
   else if (type === "ball") dropItem("ball")
   else if (type === "sleep") goToBed(lineFor("sleep"))
   else if (type === "wake") wakeUp()

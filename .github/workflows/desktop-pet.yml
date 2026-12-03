@@ -24,6 +24,8 @@ jobs:
           cache: npm
           cache-dependency-path: desktop-pet/package-lock.json
       - run: npm ci
+      # Every build gets a higher version (1.0.<build number>) so installed apps can see it is newer.
+      - run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version --allow-same-version
       - run: npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v4
         with:
@@ -37,5 +39,9 @@ jobs:
           body: |
             아래 **PpoPet-Setup.exe** 를 눌러 내려받고 실행하세요.
             "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행** 을 누르면 돼요.
-          files: desktop-pet/dist/PpoPet-Setup.exe
+          # latest.yml tells installed apps which version is newest (auto update).
+          files: |
+            desktop-pet/dist/PpoPet-Setup.exe
+            desktop-pet/dist/PpoPet-Setup.exe.blockmap
+            desktop-pet/dist/latest.yml
           make_latest: true

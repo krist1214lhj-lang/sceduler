@@ -4,6 +4,14 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, dialog, powerMonitor } = require("electron")
 const path = require("path")
 const fs = require("fs")
+// Auto update: the installed app checks the download page for a newer version by itself,
+// so friends never need a new file sent to them again.
+let autoUpdater = null
+try {
+  ;({ autoUpdater } = require("electron-updater"))
+} catch {
+  autoUpdater = null
+}
 
 const smokeArg = process.argv.find((a) => a.startsWith("--smoke-test="))
 const SMOKE_DIR = smokeArg ? path.resolve(smokeArg.split("=")[1]) : null
@@ -367,6 +375,9 @@ function buildTrayMenu() {
       },
     },
     { type: "separator" },
+    ...(updateReady
+      ? [{ label: `🎁 새 버전으로 업데이트 (${updateReady})`, click: installUpdate }]
+      : [{ label: `🔄 업데이트 확인 (지금 ${app.getVersion()})`, click: () => checkForUpdates(true) }]),
     { label: "종료", click: () => app.quit() },
   )
   tray.setContextMenu(Menu.buildFromTemplate(template))
@@ -519,6 +530,51 @@ async function runSmokeTest() {
   app.quit()
 }
 
+// ---------- auto update ----------
+let updateReady = null // the downloaded version, waiting to be installed
+let manualCheck = false
+
+function setupUpdater() {
+  if (!autoUpdater || !app.isPackaged || SMOKE_DIR) return
+  autoUpdater.autoDownload = true
+  autoUpdater.autoInstallOnAppQuit = true
+  autoUpdater.on("update-available", (info) => {
+    if (manualCheck) sendCommand("announce", { text: `새 버전(${info.version})을 받는 중이에요! 조금만 기다려 주세요~` })
+  })
+  autoUpdater.on("update-not-available", () => {
+    if (manualCheck) sendCommand("announce", { text: `지금이 최신 버전이에요! (${app.getVersion()}) 왈!` })
+    manualCheck = false
+  })
+  autoUpdater.on("update-downloaded", (info) => {
+    manualCheck = false
+    updateReady = info.version
+    buildTrayMenu()
+    sendCommand("announce", { text: "새 버전이 왔어요! 🎁 메뉴에서 업데이트를 누르거나, 다음에 켤 때 저절로 바뀌어요!" })
+  })
+  autoUpdater.on("error", () => {
+    if (manualCheck) sendCommand("announce", { text: "인터넷이 안 되나 봐요… 나중에 다시 확인해 볼게요!" })
+    manualCheck = false
+  })
+  setTimeout(() => checkForUpdates(false), 30 * 1000)
+  setInterval(() => checkForUpdates(false), 6 * 60 * 60 * 1000)
+}
+
+function checkForUpdates(manual) {
+  if (!autoUpdater || !app.isPackaged) {
+    if (manual) sendCommand("announce", { text: "개발용으로 켠 뽀식이는 업데이트를 확인할 수 없어요." })
+    return
+  }
+  if (updateReady) return
+  manualCheck = manual
+  autoUpdater.checkForUpdates().catch(() => {})
+}
+
+function installUpdate() {
+  if (!autoUpdater) return
+  // Silent install, then start the new 뽀식이 right away.
+  autoUpdater.quitAndInstall(true, true)
+}
+
 // ---------- lifecycle ----------
 app.on("second-instance", () => sendCommand("come"))
 
@@ -553,6 +609,7 @@ app.whenReady().then(() => {
     }, 6000)
   }
   if (SMOKE_DIR) petWin.webContents.once("did-finish-load", runSmokeTest)
+  setupUpdater()
 })
 
 app.on("window-all-closed", (e) => e.preventDefault())

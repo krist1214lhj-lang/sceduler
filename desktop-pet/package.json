@@ -44,10 +44,19 @@
       "shortcutName": "뽀식이",
       "uninstallDisplayName": "뽀식이 데스크톱 펫",
       "artifactName": "PpoPet-Setup.exe"
-    }
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/pudlemixbbosik-beep/sceduler/releases/download/ppo-pet"
+      }
+    ]
   },
   "devDependencies": {
     "electron": "45.3.0",
     "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }
