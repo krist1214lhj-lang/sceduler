@@ -197,3 +197,22 @@ html, body {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
   white-space: nowrap;
 }
+/* 냥이 친구 (cat friend) */
+.cat { width: var(--cs, 70px); height: var(--cs, 70px); z-index: 3; }
+.cat-body {
+  position: absolute; left: 0; bottom: 0; width: 100%; text-align: center;
+  font-size: calc(var(--cs, 70px) * 0.9); line-height: 1;
+  transform: scaleX(var(--flip, 1));
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
+}
+.cat.walking .cat-body { animation: cat-bob 0.28s ease-in-out infinite; }
+.cat.sleepy .cat-body { transform: scaleX(var(--flip, 1)) scaleY(0.8); transform-origin: 50% 100%; }
+@keyframes cat-bob { 50% { translate: 0 -4px; } }
+.cat-say {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+  margin-bottom: 4px; width: max-content; max-width: 200px; white-space: pre-line;
+  padding: 4px 10px; border-radius: 14px; border: 1.5px solid #c9c9e8; background: #fff;
+  color: #3a2a4a; font-size: 13px; font-weight: 600; box-shadow: 0 3px 8px rgba(0, 0, 0, .16);
+  opacity: 0; transition: opacity .2s;
+}
+.cat-say.show { opacity: 1; }

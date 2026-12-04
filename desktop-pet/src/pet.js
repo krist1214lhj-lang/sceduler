@@ -315,6 +315,7 @@ window.__petState = () => ({
   // The picture actually on screen (null = the dog is invisible: a bug the smoke test must catch).
   pic: S.sprite ? (shownSprite ? shownSprite.src.split("/").pop() : null) : "photo",
   perch: S.perch ? S.perch.id : null,
+  cat: S.game && S.game.kind === "cat" ? `${S.game.scene}/${S.game.phase}` : null,
 })
 
 const ground = () => (S.perch ? S.perch.top - S.h : S.H - S.h)
@@ -367,7 +368,8 @@ function cancelBed() {
 
 // Sleep mode: doze off for a moment, fade away, then the window hides until the dog is woken.
 function goToBed(line) {
-  if (walkToBed(() => goToBed(line), "방석으로 가서 잘래요~")) return
+  // Sleep mode (disappearing) happens right away; only short trips to a nearby cushion first.
+  if (BED.on && !S.perch && Math.abs(S.x - bedSpotX()) < 260 && walkToBed(() => goToBed(line))) return
   removeItem()
   doAction("sleep", { line, duration: 1e9 })
   bedTimer = setTimeout(() => {
@@ -569,6 +571,7 @@ function startGame(kind, ms, line) {
     g.dir = S.x < span() / 2 ? 1 : -1
     g.bx = S.x + S.w / 2 + g.dir * 120
   }
+  if (kind === "cat") setupCat(g)
   if (kind === "yarn") {
     // A ball of yarn hangs from the mouse pointer on a string; the dog chases and swats it.
     g.el = document.createElement("span")
@@ -665,6 +668,7 @@ function gameTarget(now, dt) {
     return x - S.w / 2
   }
   if (g.kind === "yarn") return yarnTarget(g, now, dt)
+  if (g.kind === "cat") return catTarget(g, now, dt)
   if (S.mouseX < 0) return null
   if (g.kind === "followme") return S.mouseX - S.w / 2
   // tag: run to the far side when the cursor comes close
@@ -679,7 +683,10 @@ function tickGame(now, dt) {
     endGame()
     if (kind === "butterfly") doAction("jump", { line: pick(["놓쳤다~ 나비야 또 와!", "팔랑팔랑… 날아갔다~"]) })
     else if (kind === "followme") doAction("sit", { line: `헤헤 잘 따라갔죠, ${ownerLabel()}?` })
-    else if (kind === "yarn") doAction("belly", { line: g.catches ? `털실 ${g.catches}번 잡았어요! 재밌었다~ 🧶` : "털실 놀이 끝! 다음엔 꼭 잡을 거예요!" })
+    else if (kind === "cat") {
+      gain("play")
+      doAction("wag", { line: pick(["냥이 친구 재밌었다~ 또 놀러 와!", "고양이 친구 최고! 다음엔 내가 놀러 갈래요!"]) })
+    } else if (kind === "yarn") doAction("belly", { line: g.catches ? `털실 ${g.catches}번 잡았어요! 재밌었다~ 🧶` : "털실 놀이 끝! 다음엔 꼭 잡을 거예요!" })
     else doAction("belly", { line: "헥헥… 잡혔다! 항복~" })
     return
   }
@@ -860,6 +867,7 @@ function pickNext() {
     if (BED.on && !onBed()) return walkToBed(() => doAction("sit", { duration: 8000 }))
     return doAction(pick(["sit", "sit", "doze", "yawn"]), { duration: 8000 + Math.random() * 6000 })
   }
+  if (CAT.on && performance.now() > CAT.nextVisit && (S.idleSeconds || 0) < 60 && !S.perch && startCatVisit(false)) return
   if (perchTick()) return
   if (BED.on && !S.perch && Math.random() < 0.05 && MOOD.mood >= 25) return restOnBed()
   if (MOOD.mood < 25 && Math.random() < 0.35) {
@@ -1058,7 +1066,7 @@ window.addEventListener("mousemove", (e) => {
   S.mouseY = e.clientY
   if (BED.drag) return moveBed(e)
   const over = isOverPet(e.clientX, e.clientY)
-  setIgnore(!(over || isOverBed(e.clientX, e.clientY)))
+  setIgnore(!(over || isOverBed(e.clientX, e.clientY) || isOverCat(e.clientX, e.clientY)))
   const now = performance.now()
   if (over) trackRub(e.clientX, now)
   else if (["idle", "sit", "wag"].includes(S.action) && !S.script && !S.game && now > S.nextLook) {
@@ -1105,6 +1113,7 @@ window.addEventListener("contextmenu", (e) => {
 })
 
 window.addEventListener("mousedown", (e) => {
+  if (e.button === 0 && !isOverPet(e.clientX, e.clientY) && isOverCat(e.clientX, e.clientY)) return petCat()
   if (e.button === 0 && !isOverPet(e.clientX, e.clientY) && isOverBed(e.clientX, e.clientY)) return startBedDrag(e)
   if (e.button !== 0 || !isOverPet(e.clientX, e.clientY)) return
   const now = performance.now()
@@ -1159,6 +1168,11 @@ window.addEventListener("resize", () => {
 window.pet.onCommand(async ({ type, text }) => {
   if (S.drag) return
   if (type === "remind") return ringReminder(text)
+  if (type === "clinic-done") {
+    burstHearts()
+    gain("play")
+    return doAction("jump", { line: pick(["다 나았다!! 선생님 최고! 🎉", `${ownerLabel()}은 명의예요! 고마워요 💕`]) })
+  }
   if (type === "announce") doAction("jump", { line: text })
   else if (type === "treat") dropItem("bone")
   else if (type === "ball") dropItem("ball")
@@ -1171,6 +1185,8 @@ window.pet.onCommand(async ({ type, text }) => {
     if (t === "perch") return climbWindow(true)
     if (t === "bed") return restOnBed(true)
     if (t === "yarn") return toggleYarn()
+    if (t === "cat") return startCatVisit(true)
+    if (t === "clinic") return SPECIAL.clinic()
     if (t === "focus") return SPECIAL.focus()
     if (t === "down") return hopDown(true)
     if (SPECIAL[t]) SPECIAL[t]()
@@ -1225,6 +1241,8 @@ async function handleChat(text) {
       return climbWindow(true)
     case "bed":
       return restOnBed(true)
+    case "catvisit":
+      return startCatVisit(true)
     case "down":
       return hopDown(true)
     default:
@@ -1269,6 +1287,7 @@ function applySettings(s) {
   S.ownerName = s.ownerName || ""
   S.care = s.care !== false
   BED.on = s.bedOn !== false
+  CAT.on = s.catOn !== false
   placeBed()
   S.weatherOn = s.weatherOn !== false
   if (!S.weatherOn) S.weather = null
@@ -1442,7 +1461,210 @@ setInterval(() => {
 }, 7 * 60 * 1000)
 
 SPECIAL.yarn = () => toggleYarn()
+SPECIAL.clinic = () => window.pet.command("clinic")
 SPECIAL.focus = () => (FOCUS.phase ? stopFocus(true) : startFocus(25))
+
+// ---------- 냥이 친구: a cat who comes to visit now and then ----------
+// Three little scenes: say hello and sit together, play tag (the cat may escape onto a window),
+// or the cat borrows the dog's cushion for a nap. The cat is an emoji for now (no extra pictures).
+const CAT = { on: true, nextVisit: performance.now() + (8 + Math.random() * 12) * 60000 }
+
+function catSay(g, text, ms = 2600) {
+  g.sayEl.textContent = text
+  g.sayEl.classList.add("show")
+  clearTimeout(g.sayTimer)
+  g.sayTimer = setTimeout(() => g.sayEl.classList.remove("show"), ms)
+}
+
+function setupCat(g) {
+  g.size = Math.round(S.w * 0.62)
+  g.el = document.createElement("div")
+  g.el.className = "fx cat walking"
+  g.el.style.setProperty("--cs", `${g.size}px`)
+  g.el.innerHTML = '<span class="cat-say"></span><span class="cat-body">🐈</span>'
+  g.sayEl = g.el.querySelector(".cat-say")
+  fxEl.appendChild(g.el)
+  const fromLeft = S.x + S.w / 2 > S.W / 2
+  g.cx = fromLeft ? -g.size - 10 : S.W + 10
+  g.cy = S.H - g.size
+  g.cfacing = fromLeft ? 1 : -1
+  g.speed = 170
+  g.phase = "enter"
+  g.t = performance.now()
+  g.scene = g.scene || pick(["greet", "chase", ...(BED.on ? ["nap"] : [])])
+  // Head for a spot just beside the dog.
+  const side = fromLeft ? -1 : 1
+  g.ctarget = clamp(S.x + S.w / 2 + side * S.w * 0.95 - g.size / 2, 0, S.W - g.size)
+  g.edge = null
+}
+
+function catMove(g, dt) {
+  if (g.ctarget === null) {
+    g.el.classList.remove("walking")
+    return true
+  }
+  const dx = g.ctarget - g.cx
+  const step = g.speed * dt
+  if (Math.abs(dx) <= step) {
+    g.cx = g.ctarget
+    g.ctarget = null
+    g.el.classList.remove("walking")
+    return true
+  }
+  g.cx += Math.sign(dx) * step
+  g.cfacing = dx < 0 ? -1 : 1
+  g.el.classList.add("walking")
+  return false
+}
+
+function catPhase(g, phase, now) {
+  g.phase = phase
+  g.t = now
+}
+
+function catTarget(g, now, dt) {
+  const arrived = catMove(g, dt)
+  const el = now - g.t
+  const dogCx = S.x + S.w / 2
+  const catCx = g.cx + g.size / 2
+  // The emoji cat faces left; flip it when it goes right.
+  g.el.style.setProperty("--flip", g.cfacing > 0 ? -1 : 1)
+  g.el.style.transform = `translate(${g.cx}px, ${g.cy}px)`
+  const faceCat = () => {
+    if (!MOVING.has(S.action)) S.facing = catCx < dogCx ? -1 : 1
+  }
+  const leave = (catLine, dogLine) => {
+    g.el.classList.remove("sleepy")
+    g.cy = S.H - g.size
+    g.ctarget = catCx < S.W / 2 ? -g.size - 30 : S.W + 30
+    g.speed = 260
+    catSay(g, catLine)
+    if (dogLine) doAction("wave", { keepGame: true, duration: 2200, line: dogLine })
+    catPhase(g, "leave", now)
+  }
+
+  switch (g.phase) {
+    case "enter": {
+      // Walk up to the dog, stopping a little to its side.
+      if (arrived) {
+        g.ctarget = null
+        faceCat()
+        g.cfacing = dogCx < catCx ? -1 : 1
+        catSay(g, pick(["냐옹~ 안녕!", "냥! 놀러 왔다냥~", "야옹! 뽀식이 있냥?"]))
+        doAction("jump", { keepGame: true, duration: 900, line: pick(["냥이다!! 안녕!", "와! 냥이 친구 왔다!", "킁킁… 냥이 냄새! 반가워!"]) })
+        burstHearts()
+        catPhase(g, "greet", now)
+      }
+      return null
+    }
+    case "greet":
+      faceCat()
+      if (el < 2600) return null
+      if (g.scene === "greet") {
+        catSay(g, pick(["골골골… 😽", "여기 따뜻하다냥~"]), 3500)
+        doAction("sit", { keepGame: true, duration: 6000, line: pick(["냥이랑 같이 앉아 있으니까 좋다~", "우리 사이좋죠? 헤헤"]) })
+        catPhase(g, "sit", now)
+      } else if (g.scene === "chase") {
+        g.ctarget = catCx < S.W / 2 ? S.W - g.size - 10 : 10
+        g.speed = 380
+        catSay(g, "나 잡아 봐라냥~!")
+        say("거기 서! 잡을 거야!")
+        catPhase(g, "run", now)
+      } else {
+        g.ctarget = clamp(BED.x + (BED.w - g.size) / 2, 0, S.W - g.size)
+        g.speed = 200
+        catSay(g, "저 방석 폭신해 보인다냥…")
+        catPhase(g, "tobed", now)
+      }
+      return null
+    case "sit":
+      faceCat()
+      if (el > 6500) leave("또 올게냥~ 👋", "잘 가, 냥이야! 또 와!")
+      return null
+    case "run": {
+      if (arrived) {
+        // Escape onto a window top if there is one nearby, otherwise turn around and get caught.
+        const edge = PERCH.edges.find((e) => e.top > g.size + 10 && catCx > e.left - 200 && catCx < e.right + 200 && e.right - e.left > g.size + 20)
+        if (edge) {
+          g.edge = edge
+          g.cx = clamp(g.cx, edge.left + 5, edge.right - g.size - 5)
+          g.cy = edge.top - g.size
+          catSay(g, "높은 데는 못 오지냥~ 😼", 3500)
+          doAction("beg", { keepGame: true, duration: 3000, line: "치사해! 내려와~!" })
+          catPhase(g, "high", now)
+        } else {
+          g.ctarget = clamp(dogCx - g.size / 2, 0, S.W - g.size)
+          g.speed = 260
+          catPhase(g, "caught", now)
+        }
+        return null
+      }
+      return catCx - S.w / 2 - g.cfacing * S.w * 0.6
+    }
+    case "high":
+      faceCat()
+      if (el > 4200) {
+        g.cy = S.H - g.size
+        leave("헤헤 재밌었다냥! 또 올게~", "다음엔 꼭 잡을 거야! 잘 가~")
+      }
+      return null
+    case "caught":
+      if (arrived || Math.abs(catCx - dogCx) < S.w * 0.5) {
+        g.ctarget = null
+        catSay(g, "냐앙! 잡혔다냥~")
+        doAction("yay", { keepGame: true, duration: 1500, line: "잡았다!! 내가 이겼다!" })
+        burstHearts()
+        catPhase(g, "sit", now - 2500)
+      }
+      return null
+    case "tobed":
+      if (arrived) {
+        g.el.classList.add("sleepy")
+        catSay(g, "zZ 여기 폭신하다냥…", 4000)
+        catPhase(g, "napping", now)
+        return clamp(BED.x - S.w * 0.9, 0, span())
+      }
+      return null
+    case "napping":
+      if (el > 1500 && el < 1600) say("어? 내 방석인데…")
+      if (el > 4000 && !g.sharing) {
+        g.sharing = true
+        doAction("nap", { keepGame: true, duration: 6000, line: "…그래, 같이 자자! zZ" })
+      }
+      if (el > 11000) leave("잘 잤다냥! 방석 고마워~", "푹 잤어? 또 와~!")
+      return el < 4000 ? clamp(BED.x - S.w * 0.9, 0, span()) : null
+    case "leave":
+      if (arrived) g.until = 0
+      return null
+  }
+  return null
+}
+
+function startCatVisit(asked, scene) {
+  if (!CAT.on && !asked) return false
+  if ((S.game && S.game.kind !== "cat") || S.drag || FOCUS.phase === "focus" || S.action === "fall") {
+    if (asked) say("지금은 바빠요~ 조금 있다가 불러 줘요!")
+    return false
+  }
+  if (S.game) return false
+  CAT.nextVisit = performance.now() + (40 + Math.random() * 50) * 60000
+  startGame("cat", 90000, asked ? "냥이 친구 불러 올게요! 왈왈!" : pick(["어? 누가 온다!", "킁킁… 고양이 냄새가 나요!"]))
+  if (scene && S.game) {
+    S.game.scene = scene
+  }
+  return true
+}
+
+function isOverCat(cx, cy) {
+  const g = S.game
+  return Boolean(g && g.kind === "cat" && cx >= g.cx && cx <= g.cx + g.size && cy >= g.cy && cy <= g.cy + g.size)
+}
+function petCat() {
+  const g = S.game
+  catSay(g, pick(["골골골… 😻", "냐앙~ 거기 좋다냥", "냥! (꼬리 살랑)"]))
+  gain("pet")
+}
+window.__cat = { CAT, startCatVisit } // smoke test
 
 // ---------- focus timer (뽀모도로) ----------
 // "25분 집중" → the dog waits quietly on its cushion with a countdown, then calls a 5-minute break.
@@ -2035,7 +2257,11 @@ function loop(now) {
         S.facing = dx < 0 ? -1 : 1
       }
     } else if (now > S.until) {
-      if (!(S.script && nextStep())) pickNext()
+      // During a game the dog waits for the game to move it; otherwise it picks something to do.
+      if (!(S.script && nextStep())) {
+        if (S.game) doAction("wag", { keepGame: true, duration: 1e9 })
+        else pickNext()
+      }
     }
     if (a === "chase") S.facing = Math.floor(now / 170) % 2 ? 1 : -1
   }
@@ -2043,7 +2269,7 @@ function loop(now) {
   if (!S.free) S.x = clamp(S.x, 0, Math.max(0, S.W - S.w))
   if (S.perch && S.action !== "fall" && S.action !== "drag") S.x = clamp(S.x, perchMin(), perchMax())
   // The dog may walk out from under a resting cursor: let clicks through again.
-  if (!S.ignoring && !S.drag && !BED.drag && !isOverPet(S.mouseX, S.mouseY) && !isOverBed(S.mouseX, S.mouseY)) {
+  if (!S.ignoring && !S.drag && !BED.drag && !isOverPet(S.mouseX, S.mouseY) && !isOverBed(S.mouseX, S.mouseY) && !isOverCat(S.mouseX, S.mouseY)) {
     setIgnore(true)
     S.hovering = false
   }

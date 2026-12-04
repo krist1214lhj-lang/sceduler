@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("pet", {
   perchStatus: () => ipcRenderer.invoke("perch-status"),
   onWindows: (fn) => ipcRenderer.on("windows", (_e, list) => fn(list)),
   onWeather: (fn) => ipcRenderer.on("weather", (_e, data) => fn(data)),
+  clinicDone: () => ipcRenderer.invoke("clinic-done"),
   savePetState: (state) => ipcRenderer.send("save-pet-state", state),
   addReminder: (at, text) => ipcRenderer.invoke("add-reminder", { at, text }),
   listReminders: () => ipcRenderer.invoke("list-reminders"),

@@ -25,7 +25,7 @@ if (!SMOKE_DIR && !app.requestSingleInstanceLock()) {
 app.setAppUserModelId("com.ppo.desktoppet")
 
 const ASSETS = path.join(__dirname, "assets")
-const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [], weatherOn: true, city: "서울", perchOn: true, bedOn: true }
+const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [], weatherOn: true, city: "서울", perchOn: true, bedOn: true, catOn: true }
 
 let settings = { ...DEFAULTS }
 let petWin = null
@@ -81,6 +81,8 @@ function publicSettings() {
     weatherOn: settings.weatherOn !== false,
     perchOn: settings.perchOn !== false,
     bedOn: settings.bedOn !== false,
+    catOn: settings.catOn !== false,
+    clinicBadges: settings.clinicBadges || 0,
     perchSupported: process.platform === "win32",
     city: settings.city || "서울",
     cities: Object.keys(CITIES),
@@ -217,6 +219,42 @@ function openSettings() {
 }
 
 // ---------- chat window ----------
+// ---------- 동물병원 놀이 (clinic) ----------
+let clinicWin = null
+function openClinic() {
+  if (clinicWin && !clinicWin.isDestroyed()) {
+    clinicWin.show()
+    clinicWin.focus()
+    return
+  }
+  const area = targetDisplay().workArea
+  const width = 400
+  const height = 640
+  clinicWin = new BrowserWindow({
+    width,
+    height,
+    x: area.x + Math.round((area.width - width) / 2),
+    y: area.y + Math.max(0, Math.round((area.height - height) / 2)),
+    resizable: false,
+    maximizable: false,
+    title: `${dogName()} 동물병원`,
+    icon: path.join(ASSETS, "tray@2x.png"),
+    autoHideMenuBar: true,
+    backgroundColor: "#eef7f5",
+    webPreferences: { preload: path.join(__dirname, "preload.js") },
+  })
+  clinicWin.setMenu(null)
+  clinicWin.loadFile(path.join(__dirname, "clinic.html"))
+  clinicWin.on("closed", () => (clinicWin = null))
+  sendCommand("announce", { text: pick2(["병원이요…? 조금 무섭지만 선생님만 믿을게요!", "선생님~ 진료 잘 부탁드려요! 🩺"]) })
+}
+const pick2 = (list) => list[Math.floor(Math.random() * list.length)]
+ipcMain.handle("clinic-done", () => {
+  update({ clinicBadges: (settings.clinicBadges || 0) + 1 })
+  sendCommand("clinic-done")
+  return settings.clinicBadges
+})
+
 function openChat() {
   if (chatWin && !chatWin.isDestroyed()) {
     chatWin.show()
@@ -339,6 +377,8 @@ function buildTrayMenu() {
         ["tag", "🏃 잡기 놀이"],
         ["drink", "💧 물 마시기"],
         ["doorbell", "📦 딩동! 택배"],
+        ["cat", "🐈 냥이 친구 부르기"],
+        ["clinic", "🏥 병원 놀이"],
         ["yarn", "🧶 털실 공 놀이 (켜기/끄기)"],
         ["focus", "🍅 집중 타이머 25분 (시작/멈춤)"],
         ["bed", "🛏️ 방석으로 가기"],
@@ -447,6 +487,7 @@ ipcMain.handle("update-settings", (_e, patch) => {
   if (typeof patch.weatherOn === "boolean") allowed.weatherOn = patch.weatherOn
   if (typeof patch.perchOn === "boolean") allowed.perchOn = patch.perchOn
   if (typeof patch.bedOn === "boolean") allowed.bedOn = patch.bedOn
+  if (typeof patch.catOn === "boolean") allowed.catOn = patch.catOn
   if (typeof patch.city === "string" && CITIES[patch.city]) allowed.city = patch.city
   update(allowed)
   if (typeof patch.autoStart === "boolean") setAutoStart(patch.autoStart)
@@ -457,6 +498,7 @@ ipcMain.handle("choose-photo", () => choosePhoto())
 ipcMain.handle("reset-photo", () => resetPhoto())
 ipcMain.on("pet-command", (_e, type) => {
   if (type === "chat") openChat()
+  else if (type === "clinic") openClinic()
   else if (type === "hide-sleep") {
     if (petWin && !petWin.isDestroyed()) petWin.hide()
     update({ hidden: true, asleep: true })
@@ -765,9 +807,14 @@ async function runSmokeTest() {
     ["80-focus", "window.dispatchChat('1분 집중')", 4000],
     ["81-focus-end", "__focus.FOCUS.until = Date.now() - 1; __focus.focusTick()", 2600],
     ["82-focus-stop", "window.dispatchChat('집중 그만')", 700],
+    ["83-cat-enter", "S.perch = null; S.script = null; S.x = 700; doAction('idle'); __cat.startCatVisit(true, 'greet')", 4200],
+    ["84-cat-sit", "", 3500],
+    ["85-cat-chase", "endGame(); doAction('idle'); S.x = 300; __perch.onWindows([{ id: 'w9', left: 40, right: 1240, top: 600 }]); __cat.startCatVisit(true, 'chase')", 9000],
+    ["86-cat-nap", "endGame(); doAction('idle'); S.x = 200; __perch.onWindows([]); __cat.startCatVisit(true, 'nap')", 16000],
     ["64-levelup", "__mood.MOOD.bond = 28; __mood.MOOD.daily = { first: 1 }; __mood.gain('treat')", 2200],
   ]
   for (const [label, code, ms] of steps) {
+    if (process.env.SMOKE_ONLY && !new RegExp(process.env.SMOKE_ONLY).test(label)) continue // dev: run a few steps
     if (code) await js(code)
     await wait(ms)
     const img = await petWin.webContents.capturePage()
@@ -776,8 +823,22 @@ async function runSmokeTest() {
     fs.appendFileSync(path.join(SMOKE_DIR, "log.txt"), `${label}: ${JSON.stringify(state)}\n`)
     if (state && !state.pic) fs.appendFileSync(path.join(SMOKE_DIR, "log.txt"), `!!! ${label}: the dog is not visible\n`)
   }
-  // Sleep mode: the dog dozes, fades and the window hides; waking brings it back.
   const note = (t) => fs.appendFileSync(path.join(SMOKE_DIR, "log.txt"), t + "\n")
+  // Clinic: open the window, treat one patient with the right tools, take a picture.
+  if (!process.env.SMOKE_ONLY || /clinic/.test(process.env.SMOKE_ONLY)) {
+    openClinic()
+    await wait(2500)
+    const cj = (code) => clinicWin.webContents.executeJavaScript(code)
+    await cj("__clinic.use('shot')")
+    await wait(300)
+    await cj("(async () => { for (const s of __clinic.state.c.steps) { __clinic.use(s[0]); await new Promise((r) => setTimeout(r, 200)) } })()")
+    await wait(2200)
+    fs.writeFileSync(path.join(SMOKE_DIR, "90-clinic.png"), (await clinicWin.capturePage()).toPNG())
+    note(`90-clinic: badges=${settings.clinicBadges} say=${JSON.stringify(await cj("document.getElementById('say').textContent"))} pet=${JSON.stringify(await js("window.__petState()"))}`)
+    clinicWin.close()
+    await wait(500)
+  }
+  // Sleep mode: the dog dozes, fades and the window hides; waking brings it back.
   await js("doAction('idle')")
   sendCommand("sleep")
   await wait(1500)
