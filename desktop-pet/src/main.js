@@ -229,7 +229,7 @@ function openClinic() {
   }
   const area = targetDisplay().workArea
   const width = 400
-  const height = 640
+  const height = 660
   clinicWin = new BrowserWindow({
     width,
     height,
@@ -237,11 +237,13 @@ function openClinic() {
     y: area.y + Math.max(0, Math.round((area.height - height) / 2)),
     resizable: false,
     maximizable: false,
+    useContentSize: true, // the height is the inside of the window, so nothing gets cut off
+    alwaysOnTop: true,
     title: `${dogName()} 동물병원`,
     icon: path.join(ASSETS, "tray@2x.png"),
     autoHideMenuBar: true,
     backgroundColor: "#eef7f5",
-    webPreferences: { preload: path.join(__dirname, "preload.js") },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: false },
   })
   clinicWin.setMenu(null)
   clinicWin.loadFile(path.join(__dirname, "clinic.html"))
@@ -831,9 +833,22 @@ async function runSmokeTest() {
     const cj = (code) => clinicWin.webContents.executeJavaScript(code)
     await cj("__clinic.use('shot')")
     await wait(300)
-    await cj("(async () => { for (const s of __clinic.state.c.steps) { __clinic.use(s[0]); await new Promise((r) => setTimeout(r, 200)) } })()")
-    await wait(2200)
+    await wait(3500)
+    // Treat the patient, waiting for each treatment animation to finish.
+    await cj("(async () => { for (const s of __clinic.state.c.steps) { await __clinic.use(s[0]) } })()")
+    await wait(1500)
     fs.writeFileSync(path.join(SMOKE_DIR, "90-clinic.png"), (await clinicWin.capturePage()).toPNG())
+    // A picture of each treatment in the middle of its animation.
+    const shots = { stetho: 1000, thermo: 1500, light: 1100, pill: 700, shot: 1500, disinfect: 1100, bandage: 1300, brush: 1100, earclean: 1100, water: 900, treat: 800, hug: 500 }
+    if (process.env.SMOKE_TOOLS) for (const k of Object.keys(shots)) if (!process.env.SMOKE_TOOLS.split(",").includes(k)) delete shots[k]
+    for (const [tool, ms] of Object.entries(shots)) {
+      await cj(`window.__done = false; __clinic.PROCEDURE.${tool}({ focus: ${tool === "earclean" ? "'ear'" : "null"}, temp: 38.9 }, true).then(() => (window.__done = true)).catch((e) => { window.__done = true; window.__err = String(e && e.stack) }); 0`)
+      await wait(ms)
+      fs.writeFileSync(path.join(SMOKE_DIR, `91-${tool}.png`), (await clinicWin.capturePage()).toPNG())
+      note(`91-${tool}: ${await cj("JSON.stringify({ err: window.__err || null, done: window.__done, pose: document.getElementById('dog').src.split('/').pop(), tool: getComputedStyle(document.getElementById('tool')).opacity, fx: document.getElementById('fx').children.length })")}`)
+      for (let i = 0; i < 40 && !(await cj("window.__done")); i++) await wait(100)
+      await cj("document.querySelectorAll('.sticker').forEach((e) => e.remove()); __clinic.hideTool(); __clinic.setPose('sit')")
+    }
     note(`90-clinic: badges=${settings.clinicBadges} say=${JSON.stringify(await cj("document.getElementById('say').textContent"))} pet=${JSON.stringify(await js("window.__petState()"))}`)
     clinicWin.close()
     await wait(500)

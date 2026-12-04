@@ -21,7 +21,22 @@
     #dog.shake { animation: shake 0.4s ease; }
     @keyframes bounce { 40% { transform: translateY(-26px); } }
     @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
-    #fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+    #fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 3; }
+    #tool { position: absolute; left: 0; top: 0; z-index: 4; font-size: 44px; line-height: 1; pointer-events: none; opacity: 0; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.25)); }
+    .sticker { position: absolute; z-index: 2; font-size: 30px; line-height: 1; pointer-events: none; transform: translate(-50%, -50%) rotate(-20deg); }
+    .beam { position: absolute; z-index: 2; width: 120px; height: 70px; pointer-events: none; transform-origin: 0 50%;
+      background: radial-gradient(ellipse at 100% 50%, rgba(255, 245, 160, 0.95), rgba(255, 240, 150, 0.35) 45%, transparent 70%);
+      clip-path: polygon(0 45%, 100% 0, 100% 100%, 0 55%); }
+    .reading { position: absolute; z-index: 5; padding: 3px 8px; border-radius: 8px; background: #23413c; color: #8ff0d8;
+      font: 700 15px/1.2 Consolas, monospace; transform: translate(-50%, -100%); }
+    .swab { position: absolute; left: 0; top: 0; z-index: 4; width: 54px; height: 6px; border-radius: 3px; background: #f4f4f4;
+      box-shadow: 0 1px 2px rgba(0,0,0,.3); opacity: 0; }
+    .swab::before, .swab::after { content: ""; position: absolute; top: -4px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+    .swab::before { left: -6px; } .swab::after { right: -6px; }
+    #fx span.pop { animation: pop 0.9s ease-out forwards; font-size: 18px; font-weight: 800; color: #e0607a; }
+    @keyframes pop { from { transform: scale(0.6); } 30% { transform: scale(1.15); } to { transform: translateY(-34px); opacity: 0; } }
+    #dog.squeeze { animation: squeeze 1.2s ease; }
+    @keyframes squeeze { 30%, 70% { transform: scale(0.92, 1.05); } }
     #fx span { position: absolute; font-size: 26px; animation: up 1.4s ease-out forwards; }
     @keyframes up { to { transform: translateY(-90px); opacity: 0; } }
     #say {
@@ -47,7 +62,7 @@
 </head>
 <body>
   <header><h1>🏥 뽀식이 동물병원</h1><span id="badge"></span></header>
-  <div id="room"><div id="table"></div><img id="dog" alt="" draggable="false" /><div id="fx"></div></div>
+  <div id="room"><div id="table"></div><img id="dog" alt="" draggable="false" /><div id="fx"></div><span id="tool"></span><div class="swab" id="swab"></div></div>
   <div id="say"></div>
   <div id="meter">건강 <div id="bar"><div id="fill"></div></div> <b id="pct">0%</b></div>
   <div id="hint"></div>
