@@ -88,6 +88,7 @@ function drawSprite(now) {
   // The walking pictures already bounce the body with each step, so no extra bob.
   const bob = 0
   el.style.transform = `translate(calc(-50% + ${shift}px), ${bob}px) scaleX(${flip})`
+  if (window.xmasHat) window.xmasHat(name, width, size, shift, flip)
 }
 
 const SIZES = { small: 110, medium: 150, large: 200 }
@@ -1066,7 +1067,7 @@ window.addEventListener("mousemove", (e) => {
   S.mouseY = e.clientY
   if (BED.drag) return moveBed(e)
   const over = isOverPet(e.clientX, e.clientY)
-  setIgnore(!(over || isOverBed(e.clientX, e.clientY) || isOverCat(e.clientX, e.clientY)))
+  setIgnore(!(over || isOverBed(e.clientX, e.clientY) || isOverCat(e.clientX, e.clientY) || isOverGift(e.clientX, e.clientY)))
   const now = performance.now()
   if (over) trackRub(e.clientX, now)
   else if (["idle", "sit", "wag"].includes(S.action) && !S.script && !S.game && now > S.nextLook) {
@@ -1113,6 +1114,7 @@ window.addEventListener("contextmenu", (e) => {
 })
 
 window.addEventListener("mousedown", (e) => {
+  if (e.button === 0 && !isOverPet(e.clientX, e.clientY) && isOverGift(e.clientX, e.clientY)) return openGift()
   if (e.button === 0 && !isOverPet(e.clientX, e.clientY) && isOverCat(e.clientX, e.clientY)) return petCat()
   if (e.button === 0 && !isOverPet(e.clientX, e.clientY) && isOverBed(e.clientX, e.clientY)) return startBedDrag(e)
   if (e.button !== 0 || !isOverPet(e.clientX, e.clientY)) return
@@ -1212,6 +1214,7 @@ window.dispatchChat = (text) => handleChat(text) // used by the smoke test
 async function handleChat(text) {
   gain("chat")
   if (moodChat(text)) return
+  if (window.__xmas && window.__xmas.xmasChat(text)) return
   if (weatherChat(text)) return
   if (focusChat(text)) return
   if (await handleReminderChat(text)) return
@@ -1288,6 +1291,7 @@ function applySettings(s) {
   S.care = s.care !== false
   BED.on = s.bedOn !== false
   CAT.on = s.catOn !== false
+  if (window.__xmas) window.__xmas.XMAS.on = s.xmasOn !== false
   placeBed()
   S.weatherOn = s.weatherOn !== false
   if (!S.weatherOn) S.weather = null
@@ -1384,6 +1388,7 @@ function loadMood(p) {
   MOOD.bond = Math.max(0, p.bond || 0)
   MOOD.day = p.day || ""
   MOOD.daily = p.daily || {}
+  if (window.xmasLoad) window.xmasLoad(p)
   if (typeof p.bedX === "number") {
     BED.ratio = clamp(p.bedX, 0, 1)
     placeBed()
@@ -1392,7 +1397,7 @@ function loadMood(p) {
 function saveMood() {
   if (!MOOD.dirty) return
   MOOD.dirty = false
-  window.pet.savePetState({ bedX: BED.ratio, mood: MOOD.mood, bond: MOOD.bond, day: MOOD.day, daily: MOOD.daily, at: Date.now(), level: bondLevel(), title: BOND_TITLES[bondLevel() - 1], face: moodFace(), word: moodWord() })
+  window.pet.savePetState({ ...(window.xmasSave ? window.xmasSave() : {}), bedX: BED.ratio, mood: MOOD.mood, bond: MOOD.bond, day: MOOD.day, daily: MOOD.daily, at: Date.now(), level: bondLevel(), title: BOND_TITLES[bondLevel() - 1], face: moodFace(), word: moodWord() })
 }
 setInterval(saveMood, 20 * 1000)
 window.addEventListener("beforeunload", saveMood)
@@ -2269,7 +2274,7 @@ function loop(now) {
   if (!S.free) S.x = clamp(S.x, 0, Math.max(0, S.W - S.w))
   if (S.perch && S.action !== "fall" && S.action !== "drag") S.x = clamp(S.x, perchMin(), perchMax())
   // The dog may walk out from under a resting cursor: let clicks through again.
-  if (!S.ignoring && !S.drag && !BED.drag && !isOverPet(S.mouseX, S.mouseY) && !isOverBed(S.mouseX, S.mouseY) && !isOverCat(S.mouseX, S.mouseY)) {
+  if (!S.ignoring && !S.drag && !BED.drag && !isOverPet(S.mouseX, S.mouseY) && !isOverBed(S.mouseX, S.mouseY) && !isOverCat(S.mouseX, S.mouseY) && !isOverGift(S.mouseX, S.mouseY)) {
     setIgnore(true)
     S.hovering = false
   }
