@@ -28,6 +28,23 @@ function owner(ctx) {
 
 // Each rule: words to look for, then a reply (string list or function) and an optional action.
 const RULES = [
+  // ---- 🎄 Christmas ----
+  {
+    test: /(크리스마스까지|며칠\s*남|디데이)/,
+    reply: () => {
+      const t = koreaNow()
+      const now = Date.UTC(2000, t.month - 1, t.date)
+      const xmas = Date.UTC(2000, 11, 25)
+      const n = Math.round((xmas - now) / 86400000)
+      return { text: n > 0 ? `크리스마스까지 ${n}일 남았어요! 두근두근 🎄` : n === 0 ? "오늘이 크리스마스예요!! 메리 크리스마스! 🎅" : "크리스마스는 지났지만… 내년에도 같이 보내요! 🎄", action: "wag" }
+    },
+  },
+  { test: /(산타|썰매)/, reply: () => ({ text: pick(["산타 할아버지! 호호호~ 🎅 선물 주세요!", "썰매 타고 오는 산타 할아버지 기다려요! 🛷"]), action: "xsanta" }) },
+  { test: /(눈사람)/, reply: () => ({ text: "눈사람 만들자! 영차영차~ ⛄", action: "xsnowman" }) },
+  { test: /(루돌프|산타\s*모자)/, reply: () => ({ text: "루돌프 사슴 코는~ 매우 반짝이는 코~ 🦌", action: "xhat" }) },
+  { test: /(오늘\s*선물|선물\s*상자|어드벤트)/, reply: (ctx) => ({ text: ctx.desktop ? "오늘의 선물 상자 가져올게요! 🎁" : `선물 상자는 컴퓨터 속 ${ctx.name}가 매일 가져와요! PC에서 열어 봐요 🎁`, action: "xgift" }) },
+  { test: /(크리스마스|메리\s*크리|성탄)/, reply: (ctx) => ({ text: pick([`메리 크리스마스, ${owner(ctx)}! 🎄🎅`, "크리스마스 최고! 징글벨~ 징글벨~ 🔔", "크리스마스엔 간식 두 배 맞죠? 헤헤 🎁"]), action: "dance" }) },
+  { test: /(캐롤|징글벨)/, reply: () => ({ text: "징글벨~ 징글벨~ 아우우~ 🎶🔔", action: "howl" }) },
   { test: /(냥이|고양이)\s*(친구)?\s*(불러|와|놀러|데려|보고\s*싶)|냥이\s*친구/, reply: () => ({ text: "냥이 친구 불러 올게요! 왈왈! 🐈", action: "catvisit" }) },
   { test: /(병원\s*놀이|동물\s*병원|의사\s*놀이|수의사|진료\s*(하자|해|놀이))/, reply: (ctx) => ctx.desktop ? { text: "병원 놀이 하자! 선생님, 진료 잘 부탁해요~ 🩺", action: "clinic" } : { text: `병원 놀이는 컴퓨터 속 ${ctx.name}랑 할 수 있어요! PC 대화 창에 "병원 놀이"라고 써 주세요 🏥`, action: "sit" } },
   { test: /(털실|실\s*뭉치)/, reply: () => ({ text: "털실이다!! 🧶 마우스를 흔들어 봐요!", action: "yarn" }) },
@@ -236,13 +253,17 @@ export const SUGGESTIONS = [
   "운동하자", "하품", "야호!", "생각 중?", "뽀뽀", "깜짝!", "기다려", "노래해", "선물", "비눗방울",
   "사진 찍자", "목욕하자", "생일 축하해", "나비다!", "눈 와", "비 와", "별똥별", "따라와", "잡아봐",
   "물 마셔", "딩동!", "내 이름 불러줘", "산책 가자", "이리 와", "잘 자", "10분 뒤에 알려줘", "알림 보여줘",
-  "가위바위보", "농담해 줘", "오늘 운세", "오늘 뭐 먹지?", "좋아하는 음식 뭐야?", "응원해 줘", "주사위 굴려", "털실 놀이", "냥이 친구 불러 줘", "병원 놀이", "25분 집중", "방석으로 가",
+  "가위바위보", "농담해 줘", "오늘 운세", "오늘 뭐 먹지?", "좋아하는 음식 뭐야?", "응원해 줘", "주사위 굴려", "털실 놀이", "냥이 친구 불러 줘", "병원 놀이", "크리스마스까지 며칠?", "산타 불러 줘", "눈사람 만들자", "오늘 선물", "루돌프 변신", "25분 집중", "방석으로 가",
 ]
 
 // The KakaoTalk bot shows one picture per answer. Actions without a picture of their own borrow one.
 export const PICTURE_FOR_ACTION = {
   wag: "front",
   bed: "sleep",
+  xsanta: "jump",
+  xsnowman: "jump",
+  xhat: "front",
+  xgift: "jump",
   clinic: "sit",
   catvisit: "jump",
   yarn: "jump",

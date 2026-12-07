@@ -39,6 +39,7 @@ html, body {
 
 #bubble {
   position: absolute;
+  z-index: 5;
   bottom: 100%;
   left: 50%;
   margin-bottom: 4px;
@@ -216,3 +217,28 @@ html, body {
   opacity: 0; transition: opacity .2s;
 }
 .cat-say.show { opacity: 1; }
+/* 🎄 Christmas */
+.xmas-hat { position: absolute; left: 0 !important; top: 0 !important; display: none; visibility: visible !important; bottom: auto !important; max-width: none; pointer-events: none; transform-origin: 50% 70%; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25)); }
+.advent-gift { width: 56px; height: 56px; text-align: center; animation: gift-wiggle 1.6s ease-in-out infinite; cursor: pointer; }
+.advent-gift .box { display: block; font-size: 40px; line-height: 1; }
+.advent-gift .tag { display: inline-block; margin-top: -2px; padding: 0 6px; border-radius: 8px; background: #d62a2a; color: #fff; font: 700 11px/16px "Malgun Gothic", sans-serif; }
+.advent-gift.open { animation: gift-open 0.7s ease-out forwards; }
+@keyframes gift-wiggle { 0%, 70%, 100% { transform: rotate(0); } 78% { transform: rotate(-10deg); } 86% { transform: rotate(10deg); } 94% { transform: rotate(-6deg); } }
+@keyframes gift-open { 40% { transform: scale(1.4) rotate(8deg); } to { transform: scale(0.2) translateY(-60px); opacity: 0; } }
+.snow-floor {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 0; opacity: 0; pointer-events: none;
+  background: linear-gradient(#ffffff, #e8f1fb); border-radius: 50% 50% 0 0 / 10px 10px 0 0;
+  box-shadow: 0 -2px 6px rgba(150, 180, 220, 0.35); transition: height 2s ease, opacity 2s ease;
+}
+.snow-cap { position: absolute; pointer-events: none; background: #fff; border-radius: 8px 8px 3px 3px; box-shadow: 0 1px 3px rgba(150, 180, 220, 0.5); transition: height 2s ease; }
+.paw-print { font-size: 14px; opacity: 0.45; filter: grayscale(1) brightness(0.8); animation: print-fade 10s linear forwards; }
+@keyframes print-fade { to { opacity: 0; } }
+.snowman { line-height: 1; transition: font-size 0.6s ease, transform 0.6s ease; transform-origin: 50% 100%; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.2)); }
+.snowman.stage1 { font-size: 18px; transform: translateY(40px); }
+.snowman.stage2 { font-size: 30px; transform: translateY(28px); }
+.snowman.stage3 { font-size: 60px; transform: translateY(0); }
+.snowman.melt { transition: transform 1.5s ease, opacity 1.5s ease; transform: scaleY(0.2); opacity: 0; }
+.sleigh { white-space: nowrap; pointer-events: none; }
+.sleigh .ride { font-size: 40px; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.3)); }
+.sleigh .ho { display: inline-block; margin-left: 6px; padding: 3px 10px; border-radius: 12px; background: #fff; color: #b5202a; font: 700 13px "Malgun Gothic", sans-serif; vertical-align: top; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
+.sparkle { font-size: 14px; animation: print-fade 1.5s linear forwards; }

@@ -25,7 +25,7 @@ if (!SMOKE_DIR && !app.requestSingleInstanceLock()) {
 app.setAppUserModelId("com.ppo.desktoppet")
 
 const ASSETS = path.join(__dirname, "assets")
-const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [], weatherOn: true, city: "서울", perchOn: true, bedOn: true, catOn: true }
+const DEFAULTS = { name: "", ownerName: "", photo: null, size: "medium", sound: false, displayId: null, hidden: false, asleep: false, welcomed: false, care: true, reminders: [], weatherOn: true, city: "서울", perchOn: true, bedOn: true, catOn: true, xmasOn: true }
 
 let settings = { ...DEFAULTS }
 let petWin = null
@@ -82,6 +82,7 @@ function publicSettings() {
     perchOn: settings.perchOn !== false,
     bedOn: settings.bedOn !== false,
     catOn: settings.catOn !== false,
+    xmasOn: settings.xmasOn !== false,
     clinicBadges: settings.clinicBadges || 0,
     perchSupported: process.platform === "win32",
     city: settings.city || "서울",
@@ -335,6 +336,19 @@ function buildTrayMenu() {
     reminderMenu(),
     { label: `🐶 ${name} 부르기`, click: () => sendCommand("come") },
     { label: "🦴 간식 주기", click: () => sendCommand("treat") },
+    ...(new Date().getMonth() === 11 && settings.xmasOn !== false
+      ? [
+          {
+            label: "🎄 크리스마스",
+            submenu: [
+              ["xgift", "🎁 오늘의 선물 상자"],
+              ["xsanta", "🛷 산타 썰매 부르기"],
+              ["xsnowman", "⛄ 눈사람 만들기"],
+              ["xhat", "🎅 모자 바꾸기 (산타 → 루돌프 → 벗기)"],
+            ].map(([t, label]) => ({ label, click: () => sendCommand(`trick:${t}`) })),
+          },
+        ]
+      : []),
     {
       label: "🎪 재주 부리기",
       submenu: [
@@ -490,6 +504,7 @@ ipcMain.handle("update-settings", (_e, patch) => {
   if (typeof patch.perchOn === "boolean") allowed.perchOn = patch.perchOn
   if (typeof patch.bedOn === "boolean") allowed.bedOn = patch.bedOn
   if (typeof patch.catOn === "boolean") allowed.catOn = patch.catOn
+  if (typeof patch.xmasOn === "boolean") allowed.xmasOn = patch.xmasOn
   if (typeof patch.city === "string" && CITIES[patch.city]) allowed.city = patch.city
   update(allowed)
   if (typeof patch.autoStart === "boolean") setAutoStart(patch.autoStart)
@@ -632,6 +647,10 @@ ipcMain.on("save-pet-state", (_e, st) => {
     face: String(st.face || "").slice(0, 4),
     word: String(st.word || "").slice(0, 10),
     bedX: Math.min(1, Math.max(0, Number(st.bedX) || 0.86)),
+    advent: Array.isArray(st.advent) ? [...new Set(st.advent.map((n) => Math.round(Number(n))).filter((n) => n >= 1 && n <= 25))] : [],
+    adventYear: num(st.adventYear, 0, 3000),
+    santaYear: num(st.santaYear, 0, 3000),
+    xmasHat: ["santa", "antlers", "none"].includes(st.xmasHat) ? st.xmasHat : "santa",
   }
   saveSettings()
   buildTrayMenu()
@@ -812,6 +831,14 @@ async function runSmokeTest() {
     ["83-cat-enter", "S.perch = null; S.script = null; S.x = 700; doAction('idle'); __cat.startCatVisit(true, 'greet')", 4200],
     ["84-cat-sit", "", 3500],
     ["85-cat-chase", "endGame(); doAction('idle'); S.x = 300; __perch.onWindows([{ id: 'w9', left: 40, right: 1240, top: 600 }]); __cat.startCatVisit(true, 'chase')", 9000],
+    ["95-xmas-hat", "endGame(); S.perch = null; __xmas.XMAS.forceDate = new Date(2026, 11, 7, 10); __xmas.XMAS.on = true; __xmas.XMAS.hat = 'santa'; S.x = 500; doAction('sit', { duration: 3000 })", 800],
+    ["96-xmas-walk", "doAction('walk', { targetX: 900 })", 1200],
+    ["97-xmas-gift", "__xmas.XMAS.opened = []; S.x = 400; doAction('idle'); __xmas.bringGift(true)", 1500],
+    ["98-xmas-open", "__xmas.openGift()", 1500],
+    ["99-xmas-snowman", "S.script = null; doAction('idle'); __xmas.addSnow(0.8); __xmas.buildSnowman(true)", 3500],
+    ["100-xmas-prints", "doAction('walk', { targetX: 150 })", 2500],
+    ["101-xmas-antlers", "__xmas.switchHat(true)", 900],
+    ["102-xmas-santa", "__xmas.XMAS.hat = 'santa'; endGame(); doAction('idle'); __xmas.santaRun(true)", 4200],
     ["86-cat-nap", "endGame(); doAction('idle'); S.x = 200; __perch.onWindows([]); __cat.startCatVisit(true, 'nap')", 16000],
     ["64-levelup", "__mood.MOOD.bond = 28; __mood.MOOD.daily = { first: 1 }; __mood.gain('treat')", 2200],
   ]
