@@ -24,8 +24,8 @@ jobs:
           cache: npm
           cache-dependency-path: desktop-pet/package-lock.json
       - run: npm ci
-      # Every build gets a higher version (1.0.<build number>) so installed apps can see it is newer.
-      - run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+      # Every build gets a higher version (1.1.<build number>) so installed apps can see it is newer.
+      - run: npm version "1.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
       - run: npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v4
         with:

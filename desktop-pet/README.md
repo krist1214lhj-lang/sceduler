@@ -3,7 +3,7 @@
 윈도우 화면 위를 돌아다니는 강아지 프로그램이에요 (Electron).
 
 ## 받기
-https://github.com/pudlemixbbosik-beep/sceduler/releases/download/ppo-pet/PpoPet-Setup.exe
+https://github.com/krist1214lhj-lang/sceduler/releases/download/ppo-pet/PpoPet-Setup.exe
 
 1. 위 링크로 `PpoPet-Setup.exe` 를 내려받아 더블클릭
 2. "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**
